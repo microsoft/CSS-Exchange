@@ -52,10 +52,27 @@ function Get-ExOPText {
     return ''
 }
 
+function Test-ExOPTextEqual {
+    <#
+        Ordinal comparison of calendar data. PowerShell's -ceq is culture-aware and treats canonically
+        equivalent text, such as a composed and a decomposed accented letter, as equal.
+    #>
+    param (
+        [string]
+        $Left,
+
+        [string]
+        $Right
+    )
+    [string]::Equals($Left, $Right, [StringComparison]::Ordinal)
+}
+
 function Get-ExOPFieldText {
     <#
         Text of a calendar field for comparisons. Categories keep the boundaries between their values;
         their InnerText would read the categories "a", "b" and the single category "ab" alike.
+        Get-ExOPCalendarStateHash deliberately keeps reading the category InnerText: receipts written by
+        earlier versions store that hash and must stay valid.
     #>
     param (
         [System.Xml.XmlNode]
@@ -1210,7 +1227,7 @@ function Export-ExOPCalendarMigrationReport {
     process {
         foreach ($entry in @($InputObject)) {
             $copy=$entry | Select-Object *
-            foreach ($property in 'Subject', 'Organizer', 'RecurrencePattern', 'RoomNames', 'RoomSmtpAddresses') {
+            foreach ($property in 'Subject', 'Organizer', 'RecurrencePattern', 'RoomNames', 'RoomSmtpAddresses', 'UID') {
                 if ($null -eq $copy.PSObject.Properties[$property]) { continue }
                 $value=[string]$copy.$property
                 if ($value -match '^[\s]*[=+\-@]') { $copy.$property="'"+$value }

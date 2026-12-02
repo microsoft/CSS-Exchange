@@ -1396,6 +1396,41 @@ Describe 'Testing Rehoming.ps1' {
             $current = [PSCustomObject]@{ Xml = (New-PreservedItem -Recipients ($Script:attendeeA + (& $toXml $After))).OuterXml; Attachments = @() }
             { Assert-ExOPPreservedExceptionData -Current $current -Original $original } | Should -Throw -ExpectedMessage 'An exception changed unexpectedly in Categories.'
         }
+
+        It 'Refuses a <Field> rewritten from a composed to a decomposed accented letter' -ForEach @(
+            @{ Field = 'Location'; Template = '<t:Location>{0}</t:Location>' }
+            @{ Field = 'Categories'; Template = '<t:Categories><t:String>{0}</t:String></t:Categories>' }
+        ) {
+            # The two spellings are canonically equivalent, so PowerShell's culture-aware -ceq treats them as equal.
+            $composed = 'Caf' + [char]0x00E9
+            $decomposed = 'Cafe' + [char]0x0301
+            $snapshot = [PSCustomObject]@{ Xml = (New-PreservedItem -Recipients ($Script:attendeeA + ($Template -f $composed))).OuterXml; Attachments = @() }
+            { Assert-ExOPPreservedItemData -Session $null -Mailbox 'user@contoso.com' -Item (New-PreservedItem -Recipients ($Script:attendeeA + ($Template -f $decomposed))) -Snapshot $snapshot } |
+                Should -Throw -ExpectedMessage "The item changed unexpectedly in $Field."
+            $current = [PSCustomObject]@{ Xml = (New-PreservedItem -Recipients ($Script:attendeeA + ($Template -f $decomposed))).OuterXml; Attachments = @() }
+            { Assert-ExOPPreservedExceptionData -Current $current -Original $snapshot } | Should -Throw -ExpectedMessage "An exception changed unexpectedly in $Field."
+        }
+
+        It 'Accepts unchanged attachments listed in another order when their names differ only in normalization' {
+            $first = [PSCustomObject]@{ Name = 'Caf' + [char]0x00E9 + '.msg'; Size = 10 }
+            $second = [PSCustomObject]@{ Name = 'Cafe' + [char]0x0301 + '.msg'; Size = 10 }
+            $xml = (New-PreservedItem -Recipients $Script:attendeeA).OuterXml
+            $original = [PSCustomObject]@{ Xml = $xml; Attachments = @($first, $second) }
+            $current = [PSCustomObject]@{ Xml = $xml; Attachments = @($second, $first) }
+            { Assert-ExOPPreservedExceptionData -Current $current -Original $original } | Should -Not -Throw
+        }
+    }
+
+    Context 'Assert-ExOPAttachmentSnapshot' {
+        It 'Accepts unchanged attachments listed in another order when their names differ only in normalization' {
+            $first = [PSCustomObject]@{ Name = 'Caf' + [char]0x00E9 + '.msg'; Size = 10 }
+            $second = [PSCustomObject]@{ Name = 'Cafe' + [char]0x0301 + '.msg'; Size = 10 }
+            Mock Get-ExOPAttachmentSnapshot { $Script:attachmentOrder }
+            foreach ($order in @(@($first, $second), @($second, $first))) {
+                $Script:attachmentOrder = $order
+                { Assert-ExOPAttachmentSnapshot -Session $null -Mailbox 'user@contoso.com' -Item (New-CalendarItemXml -InnerXml '').DocumentElement -Expected @($first, $second) } | Should -Not -Throw
+            }
+        }
     }
 
     Context 'Series rollback after an unknown write outcome with an exception in state <Name>' -ForEach @(

@@ -423,6 +423,13 @@ Describe 'Testing Reconcile.ps1' {
             @($evidence.Events) | Should -HaveCount 5
         }
 
+        It 'Rejects two saved snapshots in folders whose names differ only in Unicode normalization' {
+            $directory = Join-Path -Path $TestDrive -ChildPath 'find-normalization'
+            Write-OperationEvidence -Directory (Join-Path -Path $directory -ChildPath ('caf' + [char]0x00E9)) -Events @()
+            Write-OperationEvidence -Directory (Join-Path -Path $directory -ChildPath ('cafe' + [char]0x0301)) -Events @()
+            { Find-ExOPOperationEvidence -SearchDirectory $directory -OperationId $Script:operationId } | Should -Throw -ExpectedMessage '*found 2*'
+        }
+
         It 'Treats the after snapshot and journal as optional' {
             $directory = Join-Path -Path $TestDrive -ChildPath 'find-minimal'
             Write-OperationEvidence -Directory $directory -Events @()

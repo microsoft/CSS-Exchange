@@ -178,7 +178,7 @@ function Export-ExOPSafeResultsCsv {
     $safe = foreach ($row in $Rows) {
         $copy = $row | Select-Object *
         foreach ($property in $copy.PSObject.Properties) {
-            if ($property.Value -is [string] -and $property.Name -notin 'ItemId', 'ChangeKey', 'OperationId', 'RunId', 'UID', 'Mailbox' -and
+            if ($property.Value -is [string] -and $property.Name -notin 'ItemId', 'ChangeKey', 'OperationId', 'RunId', 'Mailbox' -and
                 $property.Value -match '^\s*[=+\-@]') { $property.Value = "'" + $property.Value }
         }
         $copy
@@ -393,7 +393,8 @@ function Get-ExOPCalendarStateHash {
         Hash version 5: checked calendar fields, attendee and resource identities, raw active reminder
         metadata, timezone properties, attachment descriptors, deletions and exceptions, serialized by
         ConvertTo-ExOPCanonicalText. Version 4 is the same without recipients; it only verifies receipts
-        written by earlier versions.
+        written by earlier versions. Categories are hashed through their InnerText, unlike Get-ExOPFieldText;
+        changing that would invalidate the receipts already stored on migrated items.
     #>
     param (
         $Snapshot,
@@ -469,7 +470,7 @@ function Get-ExOPCalendarDifferences {
         'IsAllDayEvent', 'LegacyFreeBusyStatus', 'ReminderIsSet', 'ReminderMinutesBeforeStart', 'ReminderDueBy', 'UID') {
         $old = Get-ExOPFieldText -Node $beforeXml.DocumentElement -Name $name
         $new = Get-ExOPFieldText -Node $afterXml.DocumentElement -Name $name
-        if ($old -cne $new) { [PSCustomObject]@{Field = $name; Before = $old; After = $new } }
+        if (-not (Test-ExOPTextEqual $old $new)) { [PSCustomObject]@{Field = $name; Before = $old; After = $new } }
     }
     foreach ($propertyId in 34050, 34144) {
         $old = Get-ExOPRawReminderValue -Item $beforeXml.DocumentElement -PropertyId $propertyId
@@ -489,7 +490,7 @@ function Get-ExOPCalendarDifferences {
     foreach ($name in 'Modified', 'Deleted') {
         $old = @($Before.$name)
         $new = @($After.$name)
-        if ((ConvertTo-Json -InputObject $old -Depth 30 -Compress) -cne (ConvertTo-Json -InputObject $new -Depth 30 -Compress)) {
+        if (-not (Test-ExOPTextEqual (ConvertTo-Json -InputObject $old -Depth 30 -Compress) (ConvertTo-Json -InputObject $new -Depth 30 -Compress))) {
             [PSCustomObject]@{Field = $name + 'Occurrences'; Before = $old; After = $new }
         }
     }

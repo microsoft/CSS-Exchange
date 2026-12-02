@@ -253,6 +253,11 @@ Describe 'Testing EwsTransport.ps1' {
             { [PSCustomObject]@{ Mailbox = 'user@contoso.com'; Subject = 'Sync' } | Export-ExOPCalendarMigrationReport -Path '.\Report.csv' } |
                 Should -Throw -ExpectedMessage '*Output already exists*'
         }
+
+        It 'Escapes a UID that a spreadsheet would read as a formula' {
+            $exported = [PSCustomObject]@{ Mailbox = 'user@contoso.com'; Subject = 'Sync'; UID = '=1+1' } | Export-ExOPCalendarMigrationReport -Path '.\FormulaReport.csv'
+            (Import-Csv -LiteralPath $exported.Path)[0].UID | Should -BeExactly "'=1+1"
+        }
     }
 
     Context 'New-ExOPCalendarSession' {
