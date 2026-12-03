@@ -239,8 +239,8 @@ function Invoke-ExOPCalendarMigrationReconcile {
             $itemId = if ($null -ne $row.PSObject.Properties['ItemId']) { [string]$row.ItemId } else { '' }
             $result = [PSCustomObject][ordered]@{
                 RunId=$run.RunId; OperationId=''; Mailbox=$mailbox; ItemId=$itemId
-                UID=$(if ($null -ne $row.PSObject.Properties['UID']) { [string]$row.UID } else { '' })
-                Subject=$(if ($null -ne $row.PSObject.Properties['Subject']) { [string]$row.Subject } else { '' })
+                UID             =$(if ($null -ne $row.PSObject.Properties['UID']) { [string]$row.UID } else { '' })
+                Subject         =$(if ($null -ne $row.PSObject.Properties['Subject']) { [string]$row.Subject } else { '' })
                 Status='Failed'; Severity='Warning'; From=''; To=''; RecordType=''; Phase='Reconcile'
                 Action=''; StartUtcBefore=''; StartUtcAfter=''; EndUtcBefore=''; EndUtcAfter=''
                 HasRoom=$false; RoomNames=''; RoomSmtpAddresses=''; BackEndServer=''
