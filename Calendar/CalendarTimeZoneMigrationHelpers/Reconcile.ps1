@@ -20,7 +20,7 @@ function Find-ExOPOperationEvidence {
         $ExcludeDirectory
     )
     if ($OperationId -cnotmatch '^[0-9a-f]{32}$') { throw 'The migration marker contains an invalid operation ID.' }
-    # Nested search directories list the same files more than once. Paths are compared ordinally: two folder
+    # Nested search directories list the same files more than once. Paths are compared by ordinal value: two folder
     # names that differ only in Unicode normalization are distinct on NTFS and must not be merged.
     $snapshots = New-Object 'System.Collections.Generic.Dictionary[string,IO.FileInfo]' ([StringComparer]::OrdinalIgnoreCase)
     foreach ($directory in $SearchDirectory) {
