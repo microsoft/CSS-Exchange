@@ -169,7 +169,7 @@ function Test-SharingLogExceptions {
     $latestQuota = $null
     $latestException = $null
     $latestXtapFailure = $null
-    $recordHeaderPattern = '^\s*\d{1,2}/\d{1,2}/\d{4}\s+\d{1,2}:\d{2}:\d{2}(?:\s+[AP]M)?,'
+    $recordHeaderPattern = '^\s*[^,\r\n]+,\s*Mailbox:.*?,\s*Entry(?:\s|$)'
     foreach ($scannedLog in $scannedLogs) {
         $lineTimestamps = Get-CalendarDiagnosticLogLineTimestamp -Line $scannedLog.Line -ReferenceTimeUtc $nowUtc
         $currentTimestamp = $null
