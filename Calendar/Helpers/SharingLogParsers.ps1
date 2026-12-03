@@ -287,6 +287,9 @@ function ProcessCalendarSharingAcceptLogs {
                     if (($value.Length -ge 2) -and $value.StartsWith("'") -and $value.EndsWith("'")) {
                         $value = $value.Substring(1, $value.Length - 2)
                     }
+                    if ([string]::IsNullOrWhiteSpace($value)) {
+                        throw "AcceptCalendarSharingInvite entry [$($index + 1)] has an empty $($property.Name) field."
+                    }
                     $property.Value = $value
                 }
                 $entry

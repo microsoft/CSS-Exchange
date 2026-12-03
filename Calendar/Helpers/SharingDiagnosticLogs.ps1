@@ -169,6 +169,7 @@ function Test-SharingLogExceptions {
     $latestQuota = $null
     $latestException = $null
     $latestXtapFailure = $null
+    $recordHeaderPattern = '^\s*\d{1,2}/\d{1,2}/\d{4}\s+\d{1,2}:\d{2}:\d{2}(?:\s+[AP]M)?,'
     foreach ($scannedLog in $scannedLogs) {
         $lineTimestamps = Get-CalendarDiagnosticLogLineTimestamp -Line $scannedLog.Line -ReferenceTimeUtc $nowUtc
         $currentTimestamp = $null
@@ -179,11 +180,11 @@ function Test-SharingLogExceptions {
                 $currentTimestamp = $lineTimestamps[$index]
             }
 
-            if ($ignoreXtapEntries -and (($index -eq 0) -or ($null -ne $lineTimestamps[$index]))) {
+            if ($ignoreXtapEntries -and (($index -eq 0) -or ($logLine -match $recordHeaderPattern))) {
                 # XTAP markers can follow exception headers, so inspect the whole entry, including continuation lines.
                 $skipXtapEntry = $false
                 for ($entryIndex = $index; $entryIndex -lt $scannedLog.Line.Count; $entryIndex++) {
-                    if (($entryIndex -gt $index) -and ($null -ne $lineTimestamps[$entryIndex])) {
+                    if (($entryIndex -gt $index) -and ([string]$scannedLog.Line[$entryIndex] -match $recordHeaderPattern)) {
                         break
                     }
                     if ([string]$scannedLog.Line[$entryIndex] -match '\[XTAP(?:-[^\]]+)?\]') {

@@ -104,7 +104,7 @@ function Get-PermissionEntriesForIdentity {
                     ForEach-Object { $_.Trim() } |
                     Where-Object -FilterScript {
                         (-not [string]::IsNullOrWhiteSpace($_)) -and ($_ -ne "Editor") -and
-                        ((-not $IgnoreFullMailboxAccess) -or ($_ -ne "FullMailboxAccess"))
+                        ((-not $IgnoreFullMailboxAccess) -or (($_ -ne "FullMailboxAccess") -and ($_ -ne "None")))
                     } |
                     Sort-Object -Unique)
     }

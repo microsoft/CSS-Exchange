@@ -259,7 +259,9 @@ function GetReceiverInformation {
                             if ($entryError.Count -gt 0) { throw $entryError[0] }
 
                             $proxyText = @($entryOutput | Where-Object -FilterScript {
-                                    ($_ -is [string]) -or ($_ -is [System.Management.Automation.InformationRecord])
+                                    ($_ -is [string]) -or
+                                    ($_ -is [System.Management.Automation.InformationRecord]) -or
+                                    ($_ -is [System.Management.Automation.WarningRecord])
                                 } | ForEach-Object -Process { [string]$_ }) -join "`n"
                             if ($proxyText -match '(?m)^\s*FullyQualifiedErrorId\s*:|the ExchangePrincipal object contains outdated information|\b(?:MailboxInfoStaleException|DatabaseNotFoundException)\b') {
                                 throw $proxyText
@@ -273,7 +275,7 @@ function GetReceiverInformation {
                             }
                         } catch {
                             $errorText = @($_.Exception.Message, $_.ErrorDetails.Message, $_.FullyQualifiedErrorId) -join "`n"
-                            if ($errorText -match 'the ExchangePrincipal object contains outdated information') {
+                            if ($errorText -match '(?im)^\s*FullyQualifiedErrorId\s*:|the ExchangePrincipal object contains outdated information|\b(?:MailboxInfoStaleException|DatabaseNotFoundException)\b') {
                                 throw "Failed to Proxy for CMDLET Get-CalendarEntries"
                             }
                             throw
@@ -427,6 +429,10 @@ function GetReceiverInformation {
             if ($receiverCalendarFolderNamesRedacted) {
                 Add-SharingFinding -RuleId "SHR213" -Status NotEvaluated -Evidence @{
                     reason = "Receiver calendar folder names are redacted."
+                }
+            } elseif ($script:CollectorStatuses["CalendarEntries"].status -in @("Failed", "Unavailable")) {
+                Add-SharingFinding -RuleId "SHR213" -Status NotEvaluated -Evidence @{
+                    reason = "Calendar-entry evidence is unavailable, so renamed local calendars cannot be ruled out."
                 }
             } elseif ($defaultCalendarEntryCorrelationUnknown) {
                 Add-SharingFinding -RuleId "SHR213" -Status NotEvaluated -Evidence @{

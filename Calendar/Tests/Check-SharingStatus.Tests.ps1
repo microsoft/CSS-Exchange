@@ -1073,6 +1073,33 @@ Describe "Check-SharingStatus log exceptions and age filter" {
         ($script:SharingFindings | Where-Object -Property ruleId -EQ "SHR414").status | Should -Be "NotApplicable"
     }
 
+    It "uses raw record headers to isolate internal XTAP records with undated timestamps" {
+        $script:SharingType = "InternalSharing"
+        $script:SharingDiagnosticLogs["receiver_SharingLog"] = @{
+            data = @(
+                "$script:RecentStamp, Mailbox: test, Entry [XTAP] Policy evaluation failed"
+                "13/44/2026 12:00:00, Mailbox: test, Entry MapiExceptionNamedPropsQuotaExceeded"
+            )
+        }
+        $script:SharingDiagnosticLogs["receiver_SharingSyncAssistantLog"] = @{
+            data = @(
+                "$script:RecentStamp, Mailbox: test, Entry InvalidOperationException: Unrelated failure"
+                "12/31/2027 12:00:00, Mailbox: test, Entry [XTAP] Policy evaluation failed"
+            )
+        }
+
+        Test-SharingLogExceptions
+        Complete-SharingFindings
+
+        $quota = $script:SharingFindings | Where-Object -Property ruleId -EQ "SHR408"
+        $quota.status | Should -Be "Detected"
+        $quota.evidence.quotaExceptionCount | Should -Be 1
+        $exceptions = $script:SharingFindings | Where-Object -Property ruleId -EQ "SHR409"
+        $exceptions.status | Should -Be "Detected"
+        $exceptions.evidence.exceptionCount | Should -Be 1
+        $exceptions.evidence.exceptionTypes | Should -Be @("InvalidOperationException")
+    }
+
     It -Name "keeps internal XTAP checks inapplicable when the log scan is <ScanStatus>" -TestCases @(
         @{ ScanStatus = "Incomplete" }
         @{ ScanStatus = "Unavailable" }
@@ -3595,6 +3622,7 @@ Describe "Check-SharingStatus structured diagnostics" {
             @{ FailureMode = "Error" }
             @{ FailureMode = "Throw" }
             @{ FailureMode = "PlainInformation" }
+            @{ FailureMode = "Warning" }
             @{ FailureMode = "ErrorDetails" }
             @{ FailureMode = "ErrorId" }
         ) {
@@ -3604,7 +3632,11 @@ Describe "Check-SharingStatus structured diagnostics" {
             $script:OwnerMB | Add-Member -NotePropertyName Database -NotePropertyValue "owner.example.com/database-a"
             $Script:receiverMailbox | Add-Member -NotePropertyName Database -NotePropertyValue "receiver.example.com/database-b"
             Mock -CommandName Write-Host -MockWith {}
-            Mock -CommandName Write-Warning -MockWith {}
+            Mock -CommandName Write-Warning -MockWith {
+                if ($Message -match "FullyQualifiedErrorId") {
+                    [System.Management.Automation.WarningRecord]::new($Message)
+                }
+            }
             Mock -CommandName Get-CalendarEntries -MockWith {
                 $proxyError = 'FullyQualifiedErrorId: {"code":"InternalServerError","message":"The mailbox could not be reached because the ExchangePrincipal object contains outdated information.","stacktrace":"ProxyDiagnosticStackFrame"}'
                 switch ($Script:calendarEntryFailureMode) {
@@ -3618,6 +3650,7 @@ Describe "Check-SharingStatus structured diagnostics" {
                     "PlainInformation" {
                         Write-Information -MessageData "The ExchangePrincipal object contains outdated information. ProxyDiagnosticStackFrame" -InformationAction Continue
                     }
+                    "Warning" { Write-Warning $proxyError }
                     { $_ -in @("ErrorDetails", "ErrorId") } {
                         $errorId = if ($Script:calendarEntryFailureMode -eq "ErrorId") { $proxyError } else { "CalendarEntriesProxyFailure" }
                         $entryError = [System.Management.Automation.ErrorRecord]::new(
@@ -3642,6 +3675,7 @@ Describe "Check-SharingStatus structured diagnostics" {
             $script:CollectorStatuses["CalendarEntries"].status | Should -Be "Failed"
             @($script:CollectionErrors | Where-Object -Property collector -EQ "CalendarEntries").Count | Should -Be 1
             $script:CollectorStatuses["CalendarEntries"].error.message | Should -Be "Failed to Proxy for CMDLET Get-CalendarEntries"
+            $script:CollectionErrors[0].error.message | Should -Be "Failed to Proxy for CMDLET Get-CalendarEntries"
             $script:ConsoleFindingEvidence["SHR230"] | Should -Be "Failed to Proxy for CMDLET Get-CalendarEntries"
             $script:ReceiverCalendarEntries | Should -BeNullOrEmpty
             foreach ($ruleId in @("SHR230", "SHR231", "SHR232", "SHR233")) {
@@ -3662,6 +3696,27 @@ Describe "Check-SharingStatus structured diagnostics" {
             $reportedFinding = (Get-SharingJsonReportObject).findings | Where-Object -Property ruleId -EQ "SHR230"
             $reportedFinding.result | Should -Be "Inconclusive"
             $reportedFinding.recommendedNextStep | Should -BeLike "*receiver mailbox forest*"
+            (Get-SharingJsonReportObject | ConvertTo-Json -Depth 20) |
+                Should -Not -Match "FullyQualifiedErrorId|ProxyDiagnosticStackFrame"
+        }
+
+        It "keeps SHR213 inconclusive when calendar-entry proxy evidence is unavailable" {
+            $Script:receiverStats = @($Script:receiverStats[0])
+            Mock -CommandName Write-Host -MockWith {}
+            Mock -CommandName Write-Warning -MockWith {}
+            Mock -CommandName Get-CalendarEntries -MockWith {
+                throw 'FullyQualifiedErrorId: {"code":"InternalServerError","stacktrace":"ProxyDiagnosticStackFrame"}'
+            }
+
+            GetReceiverInformation -Receiver "receiver@contoso.com"
+            Complete-SharingFindings
+
+            $script:ReceiverMatchedCalendar | Should -BeNullOrEmpty
+            $script:CollectorStatuses["CalendarEntries"].status | Should -Be "Failed"
+            ($script:SharingFindings | Where-Object -Property ruleId -EQ "SHR213").status |
+                Should -Be "NotEvaluated"
+            ((Get-SharingJsonReportObject).findings | Where-Object -Property ruleId -EQ "SHR213").result |
+                Should -Be "Inconclusive"
         }
 
         It "warns about different mailbox forests but still accepts a successful calendar-entry query" {
@@ -4700,6 +4755,23 @@ Describe "Check-SharingStatus structured diagnostics" {
             $script:ReceiverSelectedAcceptLogEntries | Should -BeNullOrEmpty
             $script:EvaluationErrors.Count | Should -Be 1
             $script:EvaluationErrors[0].evaluation | Should -Be "Receiver accept-log parsing"
+            $script:CollectorStatuses["ReceiverAcceptLog"].status | Should -Be "Failed"
+            ($script:SharingFindings | Where-Object -Property ruleId -EQ "SHR220").status | Should -Be "NotEvaluated"
+        }
+
+        It "rejects empty acceptance fields after removing quote delimiters" {
+            Mock -CommandName Export-MailboxDiagnosticLogs -MockWith {
+                [PSCustomObject]@{
+                    MailboxLog = "10/20/2026 13:44:31, Mailbox: receiver, Entry CreateInternalSharedCalendarGroupEntry: Creating a shared calendar for '', calendar name ''"
+                }
+            }
+            Mock -CommandName Write-Warning -MockWith {}
+
+            ProcessCalendarSharingAcceptLogs -Identity "receiver@contoso.com"
+
+            $script:ReceiverAcceptLogEntries | Should -BeNullOrEmpty
+            $script:CollectorStatuses["ReceiverAcceptLog"].status | Should -Be "Failed"
+            $script:EvaluationErrors.Count | Should -Be 1
             ($script:SharingFindings | Where-Object -Property ruleId -EQ "SHR220").status | Should -Be "NotEvaluated"
         }
 
@@ -5043,6 +5115,7 @@ Describe "Check-SharingStatus structured diagnostics" {
             @{ Shape = "single comma-separated value"; OwnerFlags = @("Delegate"); ReceiverFlags = @("Editor, Delegate, FullMailboxAccess") }
             @{ Shape = "mixed casing"; OwnerFlags = @("Delegate"); ReceiverFlags = @("FullMailboxAccess, Delegate".ToLowerInvariant()) }
             @{ Shape = "only ignored flags"; OwnerFlags = @("Editor"); ReceiverFlags = @("FullMailboxAccess") }
+            @{ Shape = "None owner flag"; OwnerFlags = @("None"); ReceiverFlags = @("FullMailboxAccess") }
         ) {
             param($OwnerFlags, $ReceiverFlags)
             $Script:receiverCalendarFolder.SharingPermissionFlags = $ReceiverFlags
