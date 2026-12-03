@@ -271,12 +271,16 @@ begin {
         if ($unreadable.Count -gt 0) {
             Write-Host "$($unreadable.Count) item(s) or occurrence(s) could not be read while the report was built and were not included. If they still exist, check the permissions and run the report again." -ForegroundColor Yellow
         }
-        if ($rows.Count -eq 0) {
-            return
-        }
         if ($PSCmdlet.ParameterSetName -eq 'Report') {
             $exported = $rows | Export-ExOPCalendarMigrationReport -Path $ReportPath -Force:$Force
-            Write-Host "Report with $($exported.RowCount) rows written to $($exported.Path). Review it before migrating."
+            if ($exported.RowCount -eq 0) {
+                Write-Host "An empty report was written to $($exported.Path)."
+            } else {
+                Write-Host "Report with $($exported.RowCount) rows written to $($exported.Path). Review it before migrating."
+            }
+            return
+        }
+        if ($rows.Count -eq 0) {
             return
         }
     }

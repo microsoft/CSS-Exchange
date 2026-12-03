@@ -258,6 +258,16 @@ Describe 'Testing EwsTransport.ps1' {
             $exported = [PSCustomObject]@{ Mailbox = 'user@contoso.com'; Subject = 'Sync'; UID = '=1+1' } | Export-ExOPCalendarMigrationReport -Path '.\FormulaReport.csv'
             (Import-Csv -LiteralPath $exported.Path)[0].UID | Should -BeExactly "'=1+1"
         }
+
+        It 'Replaces an older report with a header-only report when the search found nothing' {
+            $older = [PSCustomObject]@{ Mailbox = 'user@contoso.com'; Subject = 'Older run' } | Export-ExOPCalendarMigrationReport -Path '.\EmptyReport.csv'
+            { @() | Export-ExOPCalendarMigrationReport -Path '.\EmptyReport.csv' } | Should -Throw -ExpectedMessage '*Output already exists*'
+            $exported = @() | Export-ExOPCalendarMigrationReport -Path '.\EmptyReport.csv' -Force
+            $exported.RowCount | Should -Be 0
+            $exported.Path | Should -BeExactly $older.Path
+            @(Import-Csv -LiteralPath $exported.Path) | Should -HaveCount 0
+            (Get-Content -LiteralPath $exported.Path -Encoding UTF8 -TotalCount 1) | Should -BeExactly (($script:ExOPReportColumns | ForEach-Object { '"' + $_ + '"' }) -join ',')
+        }
     }
 
     Context 'New-ExOPCalendarSession' {
@@ -521,6 +531,10 @@ Describe 'Testing EwsTransport.ps1' {
         It 'Reports only the item with a matching Windows time zone' {
             $Script:rows | Should -HaveCount 1
             $Script:rows[0].ItemId | Should -BeExactly 'WindowsItem'
+        }
+
+        It 'Writes the columns that an empty report uses as its header' {
+            $Script:rows[0].PSObject.Properties.Name -join ',' | Should -BeExactly ($script:ExOPReportColumns -join ',')
         }
 
         It 'Records <_> as an IANA time zone item' -ForEach @('IanaStartItem', 'IanaEndItem') {

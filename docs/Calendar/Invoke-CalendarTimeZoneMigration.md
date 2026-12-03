@@ -84,7 +84,7 @@ If Autodiscover fails, the error lists every URL tried. Specify `-EwsUrl`, for e
 | ListTimeZones | Lists the Windows time zone IDs supported by Exchange. |
 | Mailbox | SMTP addresses of the calendar owners. A delegate specifies the owner's address. With `-ListTimeZones` only used for Autodiscover. |
 | FromWindowsTimeZoneId | Current Windows time zone ID of the items, for example `Pacific Standard Time`. |
-| ReportPath | CSV report to create. Existing files are replaced only with `-Force`. |
+| ReportPath | CSV report to create. Existing files are replaced only with `-Force`. If no items are found, the report contains only the header. |
 | QueryStartDate | Start of the search window. A date without an offset is UTC midnight. Default: now. A series is included completely if any occurrence is in the window. |
 | QueryWindowInDays | Length of the search window, 1 to 1825 days. Default: 365. |
 | CsvPath | Reviewed report. Only these items are processed. |
