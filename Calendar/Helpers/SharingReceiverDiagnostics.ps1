@@ -274,7 +274,13 @@ function GetReceiverInformation {
                                 $_ -isnot [System.Management.Automation.DebugRecord]
                             }
                         } catch {
-                            $errorText = @($_.Exception.Message, $_.ErrorDetails.Message, $_.FullyQualifiedErrorId) -join "`n"
+                            $errorTextParts = [System.Collections.Generic.List[string]]::new()
+                            for ($exception = $_.Exception; $null -ne $exception; $exception = $exception.InnerException) {
+                                $errorTextParts.Add([string]$exception.Message)
+                            }
+                            $errorTextParts.Add([string]$_.ErrorDetails.Message)
+                            $errorTextParts.Add([string]$_.FullyQualifiedErrorId)
+                            $errorText = $errorTextParts -join "`n"
                             if ($errorText -match '(?im)^\s*FullyQualifiedErrorId\s*:|the ExchangePrincipal object contains outdated information|\b(?:MailboxInfoStaleException|DatabaseNotFoundException)\b') {
                                 throw "Failed to Proxy for CMDLET Get-CalendarEntries"
                             }
