@@ -295,6 +295,7 @@ function ProcessCalendarSharingAcceptLogs {
         return $entries
     }
     if ($null -eq $acceptEntries) {
+        $script:CollectorStatuses["ReceiverAcceptLog"] = [PSCustomObject]@{ status = "Failed"; error = (ConvertTo-SharingErrorInfo -ErrorRecord "AcceptCalendarSharingInvite data could not be parsed.") }
         Add-SharingFinding -Severity Warning -Area "AcceptCalendarSharingInvite" -Issue "The receiver accept logs could not be parsed." -Evidence "AcceptCalendarSharingInvite data could not be parsed." -RecommendedNextStep "Inspect the raw AcceptCalendarSharingInvite logs." -Incomplete
         return
     }
