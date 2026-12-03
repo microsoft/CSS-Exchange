@@ -557,9 +557,9 @@ function Assert-ExOPAttachmentSnapshot {
         $Expected
     )
     $actual = @(Get-ExOPAttachmentSnapshot -Session $Session -Mailbox $Mailbox -Item $Item)
-    $before = @($Expected | ForEach-Object { $_ | ConvertTo-Json -Compress } | Sort-Object)
-    $after = @($actual | ForEach-Object { $_ | ConvertTo-Json -Compress } | Sort-Object)
-    if (($before -join "`n") -cne ($after -join "`n")) { throw 'File attachment content or metadata was not preserved.' }
+    $before = @(Get-ExOPOrdinalSorted -Values @($Expected | ForEach-Object { $_ | ConvertTo-Json -Compress }))
+    $after = @(Get-ExOPOrdinalSorted -Values @($actual | ForEach-Object { $_ | ConvertTo-Json -Compress }))
+    if (-not (Test-ExOPTextEqual ($before -join "`n") ($after -join "`n"))) { throw 'File attachment content or metadata was not preserved.' }
 }
 
 function Get-ExOPRecurrenceLocalXml {
@@ -904,7 +904,7 @@ function Assert-ExOPRehomeResult {
         $originalMaster = New-Object Xml.XmlDocument
         $originalMaster.XmlResolver = $null
         $originalMaster.LoadXml($Snapshot.Xml)
-        if ((Get-ExOPRecurrenceLocalXml -Item $item) -cne (Get-ExOPRecurrenceLocalXml -Item $originalMaster.DocumentElement)) {
+        if (-not (Test-ExOPTextEqual (Get-ExOPRecurrenceLocalXml -Item $item) (Get-ExOPRecurrenceLocalXml -Item $originalMaster.DocumentElement))) {
             throw 'The recurrence pattern or local range dates changed.'
         }
         $rangeZone = [TimeZoneInfo]::FindSystemTimeZoneById($expectedStartZone)
@@ -937,7 +937,7 @@ function Assert-ExOPRehomeResult {
             }
             $old=New-Object Xml.XmlDocument; $old.XmlResolver=$null; $old.LoadXml($entry.Xml)
             foreach ($name in 'Subject', 'Location', 'Body', 'Categories', 'Sensitivity', 'IsAllDayEvent', 'LegacyFreeBusyStatus', 'ReminderIsSet', 'ReminderMinutesBeforeStart') {
-                if ((Get-ExOPText $exception "t:$name") -cne (Get-ExOPText $old.DocumentElement "t:$name")) {
+                if (-not (Test-ExOPTextEqual (Get-ExOPFieldText $exception $name) (Get-ExOPFieldText $old.DocumentElement $name))) {
                     throw "A preserved exception failed verification for $name."
                 }
             }
@@ -1184,17 +1184,16 @@ function Assert-ExOPPreservedItemData {
     $before.LoadXml($Snapshot.Xml)
     foreach ($name in 'UID', 'Subject', 'Body', 'Location', 'Categories', 'Sensitivity', 'IsAllDayEvent',
         'LegacyFreeBusyStatus', 'ReminderIsSet', 'ReminderMinutesBeforeStart') {
-        if ((Get-ExOPText -Node $Item -Path ("t:" + $name)) -cne
-            (Get-ExOPText -Node $before.DocumentElement -Path ("t:" + $name))) {
+        if (-not (Test-ExOPTextEqual (Get-ExOPFieldText -Node $Item -Name $name) (Get-ExOPFieldText -Node $before.DocumentElement -Name $name))) {
             throw "The item changed unexpectedly in $name."
         }
     }
     # An organizer may change only the attendees and send an update; such an item must never be moved back.
-    if ((@(Get-ExOPRecipientIdentities -Item $Item) -join "`n") -cne (@(Get-ExOPRecipientIdentities -Item $before.DocumentElement) -join "`n")) {
+    if (-not (Test-ExOPTextEqual (@(Get-ExOPRecipientIdentities -Item $Item) -join "`n") (@(Get-ExOPRecipientIdentities -Item $before.DocumentElement) -join "`n"))) {
         throw 'The item changed unexpectedly in its attendees or resources.'
     }
     # The migration preserves the local recurrence, so any difference is an organizer change such as a new interval.
-    if ((Get-ExOPRecurrenceLocalXml -Item $Item) -cne (Get-ExOPRecurrenceLocalXml -Item $before.DocumentElement)) {
+    if (-not (Test-ExOPTextEqual (Get-ExOPRecurrenceLocalXml -Item $Item) (Get-ExOPRecurrenceLocalXml -Item $before.DocumentElement))) {
         throw 'The recurrence pattern or local range dates changed.'
     }
     Assert-ExOPAttachmentSnapshot -Session $Session -Mailbox $Mailbox -Item $Item -Expected @($Snapshot.Attachments)
@@ -1218,18 +1217,16 @@ function Assert-ExOPPreservedExceptionData {
     $originalXml.LoadXml($Original.Xml)
     foreach ($name in 'Subject', 'Body', 'Location', 'Categories', 'Sensitivity', 'IsAllDayEvent',
         'LegacyFreeBusyStatus', 'ReminderIsSet', 'ReminderMinutesBeforeStart') {
-        if ((Get-ExOPText -Node $currentXml.DocumentElement -Path ("t:" + $name)) -cne
-            (Get-ExOPText -Node $originalXml.DocumentElement -Path ("t:" + $name))) {
+        if (-not (Test-ExOPTextEqual (Get-ExOPFieldText -Node $currentXml.DocumentElement -Name $name) (Get-ExOPFieldText -Node $originalXml.DocumentElement -Name $name))) {
             throw "An exception changed unexpectedly in $name."
         }
     }
-    if ((@(Get-ExOPRecipientIdentities -Item $currentXml.DocumentElement) -join "`n") -cne
-        (@(Get-ExOPRecipientIdentities -Item $originalXml.DocumentElement) -join "`n")) {
+    if (-not (Test-ExOPTextEqual (@(Get-ExOPRecipientIdentities -Item $currentXml.DocumentElement) -join "`n") (@(Get-ExOPRecipientIdentities -Item $originalXml.DocumentElement) -join "`n"))) {
         throw 'An exception changed unexpectedly in its attendees or resources.'
     }
-    $before = @(@($Original.Attachments) | Where-Object { $null -ne $_ } | ForEach-Object { $_ | ConvertTo-Json -Compress } | Sort-Object)
-    $after = @(@($Current.Attachments) | Where-Object { $null -ne $_ } | ForEach-Object { $_ | ConvertTo-Json -Compress } | Sort-Object)
-    if (($before -join "`n") -cne ($after -join "`n")) { throw 'An exception changed unexpectedly in its attachments.' }
+    $before = @(Get-ExOPOrdinalSorted -Values @(@($Original.Attachments) | Where-Object { $null -ne $_ } | ForEach-Object { $_ | ConvertTo-Json -Compress }))
+    $after = @(Get-ExOPOrdinalSorted -Values @(@($Current.Attachments) | Where-Object { $null -ne $_ } | ForEach-Object { $_ | ConvertTo-Json -Compress }))
+    if (-not (Test-ExOPTextEqual ($before -join "`n") ($after -join "`n"))) { throw 'An exception changed unexpectedly in its attachments.' }
 }
 
 function Set-ExOPFinalMigrationState {
@@ -1572,7 +1569,8 @@ function Invoke-ExOPCalendarEventMigration {
             $sourceId = if ($null -ne $row.PSObject.Properties['FromWindowsTimeZoneId']) { [string]$row.FromWindowsTimeZoneId } else { '' }
             $result=[PSCustomObject][ordered]@{
                 RunId=$run.RunId; OperationId=[Guid]::NewGuid().ToString('N')
-                Mailbox=$mailbox; ItemId=$itemId; UID=''; Subject=''; Status='Failed'; Severity='Warning'
+                Mailbox=$mailbox; ItemId=$itemId; UID=$(if ($null -ne $row.PSObject.Properties['UID']) { [string]$row.UID } else { '' })
+                Subject=$(if ($null -ne $row.PSObject.Properties['Subject']) { [string]$row.Subject } else { '' }); Status='Failed'; Severity='Warning'
                 From=$sourceId; To=''; RecordType=$recordType; Phase='Preflight'
                 StartUtcBefore=''; StartUtcAfter=''; EndUtcBefore=''; EndUtcAfter=''
                 HasRoom=$false; RoomNames=''; RoomSmtpAddresses=''; ResourceStatus='NotChecked'
