@@ -101,6 +101,8 @@ function Get-ExchangeProcessModuleAllowList {
         "icuuc.dll",
         "icuin.dll",
         "TextShaping.dll",
+        # Windows Search Generic Pixel Filter (image IFilter) loaded by ParserServer; catalog-signed, no version resource
+        "genpix.dll",
 
         #Windows Fraunhofer IIS MPEG Audio Layer-3 ACM codec - MPEG Audio Layer-3 Codec for MSACM
         "l3codecp.acm"
