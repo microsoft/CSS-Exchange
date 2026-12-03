@@ -253,11 +253,6 @@ function GetReceiverInformation {
                         # Some proxies report failures through host output or non-terminating errors instead of throwing.
                         try {
                             $entryOutput = @(Get-CalendarEntries -Identity $Receiver -ErrorAction Stop *>&1)
-                            $entryError = @($entryOutput | Where-Object -FilterScript {
-                                    $_ -is [System.Management.Automation.ErrorRecord]
-                                } | Select-Object -First 1)
-                            if ($entryError.Count -gt 0) { throw $entryError[0] }
-
                             $proxyText = @($entryOutput | Where-Object -FilterScript {
                                     ($_ -is [string]) -or
                                     ($_ -is [System.Management.Automation.InformationRecord]) -or
@@ -266,6 +261,10 @@ function GetReceiverInformation {
                             if ($proxyText -match '(?m)^\s*FullyQualifiedErrorId\s*:|the ExchangePrincipal object contains outdated information|\b(?:MailboxInfoStaleException|DatabaseNotFoundException)\b') {
                                 throw $proxyText
                             }
+                            $entryError = @($entryOutput | Where-Object -FilterScript {
+                                    $_ -is [System.Management.Automation.ErrorRecord]
+                                } | Select-Object -First 1)
+                            if ($entryError.Count -gt 0) { throw $entryError[0] }
                             $entryOutput | Where-Object -FilterScript {
                                 $_ -isnot [string] -and
                                 $_ -isnot [System.Management.Automation.InformationRecord] -and
