@@ -1419,6 +1419,13 @@ Describe 'Testing Rehoming.ps1' {
             $current = [PSCustomObject]@{ Xml = $xml; Attachments = @($second, $first) }
             { Assert-ExOPPreservedExceptionData -Current $current -Original $original } | Should -Not -Throw
         }
+
+        It 'Treats an empty category list like a missing one' {
+            $snapshot = [PSCustomObject]@{ Xml = (New-PreservedItem -Recipients $Script:attendeeA).OuterXml; Attachments = @() }
+            $current = New-PreservedItem -Recipients ($Script:attendeeA + '<t:Categories/>')
+            { Assert-ExOPPreservedItemData -Session $null -Mailbox 'user@contoso.com' -Item $current -Snapshot $snapshot } | Should -Not -Throw
+            { Assert-ExOPPreservedExceptionData -Current ([PSCustomObject]@{ Xml = $current.OuterXml; Attachments = @() }) -Original $snapshot } | Should -Not -Throw
+        }
     }
 
     Context 'Assert-ExOPAttachmentSnapshot' {

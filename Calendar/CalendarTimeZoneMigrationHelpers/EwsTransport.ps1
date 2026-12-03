@@ -5,6 +5,12 @@
 
 $script:TypesNamespace = 'http://schemas.microsoft.com/exchange/services/2006/types'
 $script:MessagesNamespace = 'http://schemas.microsoft.com/exchange/services/2006/messages'
+# Columns of a report row in the order Get-ExOPCalendarMigrationReport writes them; an empty report keeps this header.
+$script:ExOPReportColumns = @('SchemaVersion', 'Mailbox', 'RecordType', 'Subject', 'Organizer', 'StartTimeZoneId', 'EndTimeZoneId',
+    'MatchedEndpoint', 'QueryStartUtc', 'QueryEndUtc', 'FirstOccurrenceStartUtc', 'FirstOccurrenceEndUtc', 'StartUtc', 'EndUtc',
+    'IsAllDay', 'IsCancelled', 'HasRoom', 'RoomNames', 'RoomSmtpAddresses', 'SeriesStartDate', 'SeriesEndDate', 'RecurrencePattern',
+    'ModifiedExceptionCount', 'DeletedExceptionCount', 'FromWindowsTimeZoneId', 'MigrationStatus', 'MigrationOperationId',
+    'ItemId', 'ChangeKey', 'UID')
 # Stored on migrated items. Never change this value: existing markers and receipts are found by it.
 $script:MIGRATION_PROPERTY_SET_ID = '8b4b6a17-ed03-48ae-8977-306959b21fe5'
 $script:MigrationStateFieldUri = '<t:ExtendedFieldURI PropertySetId="' + $script:MIGRATION_PROPERTY_SET_ID + '" PropertyName="CalendarTimeZoneMigrationState" PropertyType="String"/>'
@@ -85,7 +91,10 @@ function Get-ExOPFieldText {
     $ns = Get-ExOPNamespaceManager $Node
     $list = $Node.SelectSingleNode('t:Categories', $ns)
     if ($null -eq $list) { return '' }
-    return ConvertTo-Json -InputObject @($list.SelectNodes('t:String', $ns) | ForEach-Object { $_.InnerText }) -Compress
+    $values = @($list.SelectNodes('t:String', $ns) | ForEach-Object { $_.InnerText })
+    # An empty list and a missing list both mean that the item has no categories.
+    if ($values.Count -eq 0) { return '' }
+    return ConvertTo-Json -InputObject $values -Compress
 }
 
 function ConvertTo-ExOPInstant {
@@ -1236,9 +1245,10 @@ function Export-ExOPCalendarMigrationReport {
         }
     }
     end {
-        if ($rows.Count -eq 0) { throw 'No report rows were supplied; no CSV was created.' }
-        $text=($rows | ConvertTo-Csv -NoTypeInformation)-join "`r`n"
-        [IO.File]::WriteAllText($outputPath, $text+"`r`n", (New-Object Text.UTF8Encoding($true)))
+        # An empty search still writes a header-only report, so an older report at this path is never mistaken for this run.
+        $lines = if ($rows.Count -eq 0) { @(($script:ExOPReportColumns | ForEach-Object { '"' + $_ + '"' }) -join ',') }
+        else { @($rows | ConvertTo-Csv -NoTypeInformation) }
+        [IO.File]::WriteAllText($outputPath, ($lines -join "`r`n") + "`r`n", (New-Object Text.UTF8Encoding($true)))
         [PSCustomObject]@{Path=$outputPath; RowCount=$rows.Count }
     }
 }
