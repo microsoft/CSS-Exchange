@@ -190,7 +190,7 @@ function Test-SharingLogExceptions {
                         break
                     }
                     $entryMessage = [string]$scannedLog.Line[$entryIndex] -replace $recordHeaderPattern, ""
-                    if ($entryMessage -match '^\s*\[XTAP(?:-[^\]]+)?\]') {
+                    if ($entryMessage -match '^\s*(?:[A-Za-z][A-Za-z0-9_.]*Exception:\s*)?\[XTAP(?:-[^\]]+)?\]') {
                         $skipXtapEntry = $true
                         break
                     }
@@ -200,7 +200,7 @@ function Test-SharingLogExceptions {
                 continue
             }
 
-            if ($logLine -match $xtapFailurePattern) {
+            if ((-not $ignoreXtapEntries) -and ($logLine -match $xtapFailurePattern)) {
                 $xtapFailureCount++
                 if (-not $xtapLogs.Contains($scannedLog.Label)) {
                     $xtapLogs.Add($scannedLog.Label)
