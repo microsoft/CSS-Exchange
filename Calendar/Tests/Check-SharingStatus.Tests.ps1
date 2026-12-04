@@ -1051,6 +1051,33 @@ Describe "Check-SharingStatus log exceptions and age filter" {
         }
     }
 
+    It -Name "does not suppress internal failures when <NameField> contains an XTAP tag" -TestCases @(
+        @{ NameField = "a mailbox name"; Record = "Mailbox: 'Team [XTAP]', Entry Sync Details for folder Calendar are" }
+        @{ NameField = "a folder name"; Record = "Mailbox: receiver, Entry Sync Details for folder Team [XTAP-Anon] are" }
+        @{ NameField = "an accepted calendar name"; Record = "Mailbox: receiver, Entry CreateInternalSharedCalendarGroupEntry: Creating a shared calendar for owner@contoso.com, calendar name '[XTAP] Team'" }
+        @{ NameField = "a continuation field"; Record = "Mailbox: receiver, Entry Sync Details for folder Calendar are`r`nFolderName: Team [XTAP-Anon]" }
+    ) {
+        param($NameField, $Record)
+        $script:SharingType = "InternalSharing"
+        $script:OwnerInviteLogRaw = @(
+            "$script:RecentStamp, $Record"
+            "[EX, MapiExceptionNamedPropsQuotaExceeded]"
+            "InvalidOperationException: Unrelated failure"
+        ) -join "`r`n"
+
+        Test-SharingLogExceptions
+        Complete-SharingFindings
+
+        $quota = $script:SharingFindings | Where-Object -Property ruleId -EQ "SHR408"
+        $quota.status | Should -Be "Detected"
+        $quota.evidence.quotaExceptionCount | Should -Be 1
+        $exceptions = $script:SharingFindings | Where-Object -Property ruleId -EQ "SHR409"
+        $exceptions.status | Should -Be "Detected"
+        $exceptions.evidence.exceptionCount | Should -Be 1
+        $exceptions.evidence.exceptionTypes | Should -Be @("InvalidOperationException")
+        ($script:SharingFindings | Where-Object -Property ruleId -EQ "SHR414").status | Should -Be "NotApplicable"
+    }
+
     It "preserves unrelated internal exceptions and quota failures after an XTAP record with the same timestamp" {
         $script:SharingType = "InternalSharing"
         $script:OwnerInviteLogRaw = @(
@@ -3331,32 +3358,71 @@ Describe "Check-SharingStatus structured diagnostics" {
                 Should -Be "NotDetected"
         }
 
-        It "warns for duplicate-style owner calendar folder names" {
-            Mock Get-MailboxFolderStatistics {
-                @(
-                    [PSCustomObject]@{
-                        FolderType             = "Calendar"
-                        Name                   = "Calendar"
-                        FolderPath             = "/Calendar"
-                        FolderSize             = "1 KB (1,024 bytes)"
-                        FolderAndSubfolderSize = "1 KB (1,024 bytes)"
-                        VisibleItemsInFolder   = 10
-                    },
-                    [PSCustomObject]@{
-                        FolderType             = "User Created"
-                        Name                   = "Project (12)"
-                        FolderPath             = "/Project (12)"
-                        FolderSize             = "1 KB (1,024 bytes)"
-                        FolderAndSubfolderSize = "1 KB (1,024 bytes)"
-                        VisibleItemsInFolder   = 1
-                    }
-                )
+        It -Name "checks only the <Selection> owner calendar for a numeric suffix: <CalendarName>" -TestCases @(
+            @{ Selection = "default"; CalendarName = "Calendar"; ExpectedStatus = "NotDetected" }
+            @{ Selection = "default"; CalendarName = "Calendar (12)"; ExpectedStatus = "Detected" }
+            @{ Selection = "selected"; CalendarName = "Project"; ExpectedStatus = "NotDetected" }
+            @{ Selection = "selected"; CalendarName = "Project (12)"; ExpectedStatus = "Detected" }
+        ) {
+            param($Selection, $CalendarName, $ExpectedStatus)
+
+            $calendarRootName = if ($Selection -eq "default") { $CalendarName } else { "Calendar" }
+            $Script:ownerNamingStats = @(
+                [PSCustomObject]@{
+                    FolderType             = "Calendar"
+                    Name                   = $calendarRootName
+                    FolderPath             = "/$calendarRootName"
+                    FolderSize             = "1 KB (1,024 bytes)"
+                    FolderAndSubfolderSize = "1 KB (1,024 bytes)"
+                    VisibleItemsInFolder   = 10
+                },
+                [PSCustomObject]@{
+                    FolderType             = "User Created"
+                    Name                   = "Meeting room (40)"
+                    FolderPath             = "/Meeting room (40)"
+                    FolderSize             = "1 KB (1,024 bytes)"
+                    FolderAndSubfolderSize = "1 KB (1,024 bytes)"
+                    VisibleItemsInFolder   = 1
+                }
+            )
+            if ($Selection -eq "selected") {
+                $Script:ownerNamingStats += [PSCustomObject]@{
+                    FolderType             = "User Created"
+                    Name                   = $CalendarName
+                    FolderPath             = "/Calendar/$CalendarName"
+                    FolderSize             = "1 KB (1,024 bytes)"
+                    FolderAndSubfolderSize = "1 KB (1,024 bytes)"
+                    VisibleItemsInFolder   = 5
+                }
+                $script:OwnerCalendarFolderPathSpecified = $true
+                $script:NormalizedOwnerCalendarFolderPath = "\Calendar\$CalendarName"
+                $script:RequestedOwnerCalendarLeafName = $CalendarName
             }
+            $IncludeSensitiveData = $true
+            Mock -CommandName Get-MailboxFolderStatistics -MockWith { $Script:ownerNamingStats }
+            Mock -CommandName Write-Host -MockWith {}
 
-            GetOwnerInformation -Owner "owner@contoso.com"
+            $output = GetOwnerInformation -Owner "owner@contoso.com" | Out-String
+            Complete-SharingFindings
 
-            ($script:SharingFindings | Where-Object -Property ruleId -EQ "SHR112").status |
-                Should -Be "Detected"
+            $finding = $script:SharingFindings | Where-Object -Property ruleId -EQ "SHR112"
+            $finding.status | Should -Be $ExpectedStatus
+            $output | Should -Match ([regex]::Escape($script:OwnerSelectedCalendar.FolderPath))
+            $output | Should -Not -Match "Meeting room"
+            if ($ExpectedStatus -eq "Detected") {
+                $finding.evidence.folderCount | Should -Be 1
+                $finding.evidence.folderNames | Should -Be @($CalendarName)
+                Should -Invoke -CommandName Write-Host -Times 1 -Exactly -ParameterFilter {
+                    $Object -like "*selected owner calendar folder*numeric suffix*"
+                }
+            } else {
+                Should -Not -Invoke -CommandName Write-Host -ParameterFilter {
+                    $Object -like "*numeric suffix*"
+                }
+            }
+            $rawData = Get-SharingJsonRawData
+            $rawData.owner_CalendarFolderStatistics.data.Name | Should -Contain "Meeting room (40)"
+            $rawData.owner_SelectedCalendar.data.Name | Should -Be $CalendarName
         }
 
         It "normalizes enum-like owner folder flags before validation" {
@@ -4739,6 +4805,8 @@ Describe "Check-SharingStatus structured diagnostics" {
         }
 
         It "reports malformed acceptance entries without retaining partial parsed data" {
+            $script:OwnerCalendarSubfolderSelected = $true
+            $script:RequestedOwnerCalendarLeafName = "Owner Calendar"
             Mock -CommandName Export-MailboxDiagnosticLogs -MockWith {
                 [PSCustomObject]@{
                     MailboxLog = @(
@@ -4757,6 +4825,10 @@ Describe "Check-SharingStatus structured diagnostics" {
             $script:EvaluationErrors[0].evaluation | Should -Be "Receiver accept-log parsing"
             $script:CollectorStatuses["ReceiverAcceptLog"].status | Should -Be "Failed"
             ($script:SharingFindings | Where-Object -Property ruleId -EQ "SHR220").status | Should -Be "NotEvaluated"
+
+            $assessment = Get-SharingRelationshipAssessment
+            $assessment.evidence.acceptanceFound | Should -BeNullOrEmpty
+            $assessment.unavailableEvidence | Should -Contain "acceptanceFound"
         }
 
         It "rejects empty acceptance fields after removing quote delimiters" {

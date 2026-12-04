@@ -159,6 +159,7 @@ function Test-SharingLogExceptions {
     $quotaPattern = "NamedPropsQuotaExceeded"
     $exceptionPattern = "(?<Type>[A-Za-z][A-Za-z0-9_]*Exception)\b"
     $xtapFailurePattern = '\[XTAP(?:-[^\]]+)?\](?:\[[^\]]+\])*.*(?:\b(?:failure|failed|forbidden|denied|AuthError)\b|\b[A-Za-z][A-Za-z0-9_]*Exception\b|\berror\s*:)'
+    $logEntryPattern = '^\s*\d{1,2}/\d{1,2}/\d{4}\s+\d{1,2}:\d{2}:\d{2}(?:\s+[AP]M)?,'
     $quotaLogs = [System.Collections.Generic.List[string]]::new()
     $exceptionLogs = [System.Collections.Generic.List[string]]::new()
     $xtapLogs = [System.Collections.Generic.List[string]]::new()
@@ -176,7 +177,8 @@ function Test-SharingLogExceptions {
         $skipXtapEntry = $false
         for ($index = 0; $index -lt $scannedLog.Line.Count; $index++) {
             $logLine = [string]$scannedLog.Line[$index]
-            if ($null -ne $lineTimestamps[$index]) {
+            $startsEntry = $logLine -match $logEntryPattern
+            if ($startsEntry) {
                 $currentTimestamp = $lineTimestamps[$index]
             }
 
@@ -187,7 +189,8 @@ function Test-SharingLogExceptions {
                     if (($entryIndex -gt $index) -and ([string]$scannedLog.Line[$entryIndex] -match $recordHeaderPattern)) {
                         break
                     }
-                    if ([string]$scannedLog.Line[$entryIndex] -match '\[XTAP(?:-[^\]]+)?\]') {
+                    $entryMessage = [string]$scannedLog.Line[$entryIndex] -replace $recordHeaderPattern, ""
+                    if ($entryMessage -match '^\s*\[XTAP(?:-[^\]]+)?\]') {
                         $skipXtapEntry = $true
                         break
                     }
