@@ -188,6 +188,27 @@ Describe "Testing MitigationDefinitions" {
 
     Context "Get-MitigationDefinition function" {
 
+        It "Defaults to the new CVE while preserving existing CVE selection order" {
+            $orderedDefinitions = @($script:MitigationDefinitionMap.Keys | ForEach-Object {
+                    Get-MitigationDefinition -CVE $_
+                } | Sort-Object -Property Priority)
+
+            $orderedDefinitions.Id | Should -Be @(
+                "CVE-2026-145693", "CVE-2026-42897", "CVE-2022-41040", "CVE-2021-26855"
+            )
+            $orderedDefinitions[0].Priority | Should -Be 0
+        }
+
+        It "Accepts every registered CVE through the entry point parameter validation" {
+            $entryPointPath = Join-Path -Path $Script:parentPath -ChildPath "..\EOMT.ps1"
+            $entryPoint = [System.Management.Automation.Language.Parser]::ParseFile($entryPointPath, [ref]$null, [ref]$null)
+            $cveParameter = $entryPoint.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq "CVE" }
+            $validateSet = $cveParameter.Attributes | Where-Object { $_.TypeName.Name -eq "ValidateSet" }
+            $allowedCVEs = @($validateSet.PositionalArguments | ForEach-Object { $_.Value } | Sort-Object)
+
+            $allowedCVEs | Should -Be @($script:MitigationDefinitionMap.Keys | Sort-Object)
+        }
+
         It "Should return the correct definition for each registered CVE" {
             foreach ($cve in $script:MitigationDefinitionMap.Keys) {
                 $result = Get-MitigationDefinition -CVE $cve

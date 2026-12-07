@@ -45,11 +45,13 @@
 . $PSScriptRoot\CVE-2021-26855.ps1
 . $PSScriptRoot\CVE-2022-41040.ps1
 . $PSScriptRoot\CVE-2026-42897.ps1
+. $PSScriptRoot\CVE-2026-145693.ps1
 
 $script:MitigationDefinitionMap = @{
-    "CVE-2021-26855" = { Get-CVE202126855-MitigationDefinition }
-    "CVE-2022-41040" = { Get-CVE202241040-MitigationDefinition }
-    "CVE-2026-42897" = { Get-CVE202642897-MitigationDefinition }
+    "CVE-2021-26855"  = { Get-CVE202126855-MitigationDefinition }
+    "CVE-2022-41040"  = { Get-CVE202241040-MitigationDefinition }
+    "CVE-2026-42897"  = { Get-CVE202642897-MitigationDefinition }
+    "CVE-2026-145693" = { Get-CVE2026145693-MitigationDefinition }
 }
 
 <#
