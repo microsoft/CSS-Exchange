@@ -40,7 +40,8 @@ Security/src/EOMT/
 │   ├── MitigationDefinitions.ps1      # CVE registry — dot-sources all CVE files
 │   ├── CVE-2021-26855.ps1             # ProxyLogon
 │   ├── CVE-2022-41040.ps1             # ProxyNotShell
-│   └── CVE-2026-42897.ps1             # OWA XSS (outbound rule with preConditions)
+│   ├── CVE-2026-42897.ps1             # OWA XSS (outbound rule with preConditions)
+│   └── CVE-2026-145693.ps1            # Same OWA CSP rules; separate CVE/build check
 ├── MSERT/
 │   └── Invoke-MSERTScan.ps1           # Microsoft Safety Scanner download + run
 └── SharedFunctions/
@@ -67,7 +68,8 @@ Security/src/IISManagement/
 - **EOMT.ps1 is the orchestrator.** It uses a `begin`/`process`/`end` pipeline to
   support piped input from `Get-ExchangeServer`. It knows nothing about individual CVEs.
 - **CVE definitions are pluggable.** Each CVE is a self-contained `.ps1` file that returns
-  a definition object. Adding a new CVE requires no changes to the core pipeline logic.
+  a definition object. Register new definitions and update the core script's CVE `ValidateSet`;
+  no changes to the execution pipeline logic are required.
 - **IIS changes flow through the IISManagement pipeline.** Raw actions from CVE definitions
   are wrapped into Set/Get/Restore tuples by `New-IISConfigurationAction`, then executed
   remotely by `Invoke-IISConfigurationRemoteAction`.
@@ -141,6 +143,9 @@ function Get-CVE20XX99999-MitigationDefinition {
 | `SiteName` | `string` | The IIS site name, e.g., `"Default Web Site"`. Used in prerequisite checks. |
 | `TestVulnerable` | `ScriptBlock` | Returns a `@{ MitigationApplied = [bool]; CodeFixApplied = [bool]; DisabledRules = [array]; RuleNameMatch = [bool] }` hashtable. `MitigationApplied` is `$true` only when a rule exists **and** is enabled. `CodeFixApplied` indicates whether the Exchange security update is installed. `DisabledRules` is an array of `@{ Filter; PSPath }` objects for rules that match the expected behavior but are disabled; empty array (`@()`) when none. `RuleNameMatch` is `$true` when our expected rule name exists but its behavior doesn't match (name conflict). Should `throw` on unrecoverable errors. See [Important Constraints](#testvulnerable-constraints) below. |
 | `GetActions` | `ScriptBlock` | Returns an `array` of `[PSCustomObject]` action definitions for the IIS management pipeline. |
+
+Current priority order is CVE-2026-145693 (0), CVE-2026-42897 (1),
+CVE-2022-41040 (2), and CVE-2021-26855 (3).
 
 #### TestVulnerable Constraints
 
@@ -457,6 +462,7 @@ Add a line to load your new file at the top of
 . $PSScriptRoot\CVE-2021-26855.ps1
 . $PSScriptRoot\CVE-2022-41040.ps1
 . $PSScriptRoot\CVE-2026-42897.ps1
+. $PSScriptRoot\CVE-2026-145693.ps1
 . $PSScriptRoot\CVE-YYYY-NNNNN.ps1      # <-- Add this line
 ```
 
@@ -469,6 +475,7 @@ $script:MitigationDefinitionMap = @{
     "CVE-2021-26855" = { Get-CVE202126855-MitigationDefinition }
     "CVE-2022-41040" = { Get-CVE202241040-MitigationDefinition }
     "CVE-2026-42897" = { Get-CVE202642897-MitigationDefinition }
+    "CVE-2026-145693" = { Get-CVE2026145693-MitigationDefinition }
     "CVE-YYYY-NNNNN" = { Get-CVE20XX99999-MitigationDefinition }  # <-- Add this line
 }
 ```
@@ -478,7 +485,7 @@ $script:MitigationDefinitionMap = @{
 Update the `[ValidateSet()]` attribute on the `-CVE` parameter in `EOMT.ps1`:
 
 ```powershell
-[ValidateSet("CVE-2021-26855", "CVE-2022-41040", "CVE-2026-42897", "CVE-YYYY-NNNNN")]
+[ValidateSet("CVE-2021-26855", "CVE-2022-41040", "CVE-2026-42897", "CVE-2026-145693", "CVE-YYYY-NNNNN")]
 [string]$CVE,
 ```
 
@@ -724,6 +731,13 @@ The JSON file contains an array of restore cmdlets, each with:
 5. On failure, stop and report — the `.json` file is preserved for retry.
 
 ### Idempotent Apply
+
+CVE-2026-145693 duplicates CVE-2026-42897's OWA CSP payload and keeps the same
+rule/preCondition names. Their patch checks remain separate. If either mitigation is
+already enabled, the orchestrator skips applying the other CVE and creates no second
+backup. Rollback must use the CVE ID that created the backup. The other ID fails when
+its backup is missing, leaving the rules untouched. Owner rollback removes the rules
+used by both CVEs; there is no cross-CVE backup lookup or separate rule ownership.
 
 Applying the same CVE twice is safe. On the second apply:
 

@@ -23,6 +23,7 @@ The Exchange On-premises Mitigation Tool (EOMT) applies IIS URL Rewrite mitigati
 
 CVE | Description
 ---|---
+CVE-2026-145693 | OWA XSS — Same OWA Content-Security-Policy mitigation as CVE-2026-42897; default selection
 CVE-2026-42897 | OWA XSS — Outbound URL Rewrite adding Content-Security-Policy header to OWA HTML responses
 CVE-2022-41040 | ProxyNotShell — Autodiscover SSRF (URL Rewrite mitigation on Default Web Site)
 CVE-2021-26855 | ProxyLogon — OWA cookie deserialization SSRF (URL Rewrite mitigation on Default Web Site)
@@ -58,7 +59,7 @@ Parameter | Description
 
 ### Apply the default mitigation to the local server
 
-The recommended way to use EOMT. If `-CVE` is not specified, an interactive prompt displays available mitigations sorted by priority and allows selection.
+The recommended way to use EOMT. If `-CVE` is not specified, an interactive prompt displays available mitigations sorted by priority and allows selection. Press Enter to select CVE-2026-145693, the default.
 
 ```powershell
 .\EOMT.ps1
@@ -67,7 +68,7 @@ The recommended way to use EOMT. If `-CVE` is not specified, an interactive prom
 ### Apply a specific CVE mitigation
 
 ```powershell
-.\EOMT.ps1 -CVE "CVE-2026-42897"
+.\EOMT.ps1 -CVE "CVE-2026-145693"
 ```
 
 ### Apply mitigation to all Exchange servers
@@ -75,13 +76,13 @@ The recommended way to use EOMT. If `-CVE` is not specified, an interactive prom
 Requires Exchange Management Shell. Servers are checked for vulnerability before mitigations are applied. Servers that are already patched or unreachable are skipped automatically.
 
 ```powershell
-Get-ExchangeServer | .\EOMT.ps1 -CVE "CVE-2026-42897"
+Get-ExchangeServer | .\EOMT.ps1 -CVE "CVE-2026-145693"
 ```
 
 ### Apply mitigation to specific servers
 
 ```powershell
-.\EOMT.ps1 -ExchangeServerNames "EX01", "EX02" -CVE "CVE-2026-42897"
+.\EOMT.ps1 -ExchangeServerNames "EX01", "EX02" -CVE "CVE-2026-145693"
 ```
 
 ### Roll back a mitigation
@@ -89,13 +90,13 @@ Get-ExchangeServer | .\EOMT.ps1 -CVE "CVE-2026-42897"
 Restores the original IIS configuration from the JSON backup file created during apply.
 
 ```powershell
-.\EOMT.ps1 -RollbackMitigation -CVE "CVE-2026-42897"
+.\EOMT.ps1 -RollbackMitigation -CVE "CVE-2026-145693"
 ```
 
 ### Roll back on all Exchange servers
 
 ```powershell
-Get-ExchangeServer | .\EOMT.ps1 -RollbackMitigation -CVE "CVE-2026-42897"
+Get-ExchangeServer | .\EOMT.ps1 -RollbackMitigation -CVE "CVE-2026-145693"
 ```
 
 ### Check vulnerability status
@@ -112,7 +113,7 @@ The output uses color-coded status messages:
 - **No code fix, no mitigation** — `"False — ACTION REQUIRED"` (Red) — the server is unprotected.
 
 ```powershell
-.\EOMT.ps1 -ShowMitigationStatus -CVE "CVE-2026-42897"
+.\EOMT.ps1 -ShowMitigationStatus -CVE "CVE-2026-145693"
 ```
 
 ### Run MSERT scan only (no mitigation)
@@ -130,13 +131,13 @@ The output uses color-coded status messages:
 ### Preview changes with WhatIf
 
 ```powershell
-.\EOMT.ps1 -WhatIf -CVE "CVE-2026-42897"
+.\EOMT.ps1 -WhatIf -CVE "CVE-2026-145693"
 ```
 
 ### Skip specific servers during remote execution
 
 ```powershell
-Get-ExchangeServer | .\EOMT.ps1 -CVE "CVE-2026-42897" -SkipExchangeServerNames "EX03"
+Get-ExchangeServer | .\EOMT.ps1 -CVE "CVE-2026-145693" -SkipExchangeServerNames "EX03"
 ```
 
 ## How It Works
@@ -161,7 +162,9 @@ A: The script prompts you to select a CVE from the available mitigations. It the
 
 **Q: Can I apply mitigations for multiple CVEs at once?**
 
-A: Run the script once per CVE. Each CVE creates its own JSON backup file and can be rolled back independently.
+A: Run the script once per CVE. When a mitigation is applied, EOMT creates a JSON backup named for that CVE.
+
+CVE-2026-145693 and CVE-2026-42897 use identical IIS rules. If either mitigation is already enabled, applying the other CVE skips the IIS changes and does not create another backup. To roll back, use the CVE ID that originally applied the mitigation. Using the other ID fails if its backup does not exist and leaves the rules unchanged. Rolling back the original CVE removes the common rules and therefore the mitigation for both CVEs; their security-update status is checked separately.
 
 **Q: What if the mitigation was previously applied by the legacy EOMT.ps1 or EOMTv2.ps1?**
 
