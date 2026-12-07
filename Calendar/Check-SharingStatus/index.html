@@ -6345,6 +6345,15 @@
 </tbody>
 </table>
 <p>Cmdlet availability and access to diagnostic properties depend on the session and permissions. Do not assume that a tenant administrator role exposes every diagnostic cmdlet or makes every property readable. If a required cmdlet is not exposed, or values remain redacted, involve Microsoft Support to obtain the appropriate diagnostic access or complete the affected checks.</p>
+<p>For internal cross-forest runs, <code>Get-CalendarEntries</code> may not proxy to the receiver mailbox forest. When both
+<code>Get-Mailbox</code> results expose <code>Database</code> as <code>forestFqdn/database</code>, the script compares the forest portions without
+regard to case and warns if they differ; different database names alone do not establish different forests.
+The query is still attempted. Proxy-reported failures are captured instead of being printed as a raw diagnostic dump.
+If an error contains <code>the ExchangePrincipal object contains outdated information</code>, <code>SHR230</code> reports
+<code>Failed to Proxy for CMDLET Get-CalendarEntries</code>. This message also replaces the raw payload in collection failures.
+<code>SHR230</code> and dependent calendar-entry checks remain <code>NotEvaluated</code>, not proof of missing sharing entries.
+Other diagnostics continue. Retry the failed query from the receiver mailbox forest with sufficient access.
+Cross-forest placement does not by itself make sharing external or change the XTAP applicability rules.</p>
 <p>A mailbox lookup or selected-owner-calendar prerequisite failure stops dependent diagnostics and produces a <strong>Fatal prerequisite failure</strong> summary. Redacted owner or receiver mailbox names also cause a fatal stop.</p>
 <p>After those prerequisites succeed, unavailable evidence generally appears under <strong>Incomplete Checks</strong>. Receiver folder-name redaction is a specific exception: it produces a nonfatal <strong>Detected <code>SHR201</code></strong> warning, while checks that depend on readable folder names can remain incomplete. This warning identifies an access limitation, not proof that calendar sharing is broken.</p>
 <h2 id="cmdlet-list">Cmdlet List</h2>
@@ -6627,7 +6636,7 @@ the check is incomplete. The rule's Error severity describes a potential delegat
 <li>Orphaned sharing entries.</li>
 <li>Local folder flags, including <code>SharedIn</code> and <code>ExchangeShareFolder</code>.</li>
 <li><code>CalendarSharingOwnerSmtpAddress</code>.</li>
-<li>Owner, receiver-folder, and active-sharing permission consistency. Flag order, duplicates, and casing do not affect comparisons. The <code>Editor</code> access right is ignored when comparing sharing permission flags (<code>SHR322</code> and <code>SHR323</code>), because it can appear in only one side's flags even when the pair is configured correctly. A difference in any other flag is still reported.</li>
+<li>Owner, receiver-folder, and active-sharing permission consistency. Flag order, duplicates, and casing do not affect comparisons. The <code>Editor</code> access right is ignored when comparing sharing permission flags (<code>SHR322</code> and <code>SHR323</code>), because it can appear in only one side's flags even when the pair is configured correctly. <code>SHR322</code> also ignores <code>FullMailboxAccess</code> when comparing owner and receiver-folder flags; that flag alone does not establish a mismatch. <code>SHR323</code> is unchanged. A difference in any other flag is still reported.</li>
 <li>A visible-item comparison between the selected owner calendar and the uniquely matched receiver local folder.</li>
 <li>Periodic synchronization timestamps.</li>
 <li><code>SharedCalendarSyncStartDate</code>.</li>
@@ -6791,15 +6800,21 @@ is resolved. An unavailable <code>PublishEnabled</code> value makes <code>SHR424
 </tr>
 <tr>
 <td><code>SHR414</code></td>
-<td>An XTAP-tagged entry records a failure, error, denied operation, or exception. This warning directs the tenant administrator to the public <a href="https://learn.microsoft.com/en-us/exchange/sharing/migrate-to-m365-xtap">Microsoft 365 Cross-Tenant Access Policy guidance</a>.</td>
+<td>For relationships not identified as internal sharing, an XTAP-tagged entry records a failure, error, denied operation, or exception. This warning directs the tenant administrator to the public <a href="https://learn.microsoft.com/en-us/exchange/sharing/migrate-to-m365-xtap">Microsoft 365 Cross-Tenant Access Policy guidance</a>.</td>
 </tr>
 </tbody>
 </table>
+<p><strong>XTAP does not apply to internal sharing.</strong> When <code>sharingType</code> is <code>InternalSharing</code>, <code>SHR414</code> is
+<code>NotApplicable</code>, even if logs are unavailable. XTAP-tagged entries (including <code>[XTAP-Anon]</code>) and their multiline
+exception details are ignored by the exception scan, so they do not trigger generic exception or quota findings
+(<code>SHR409</code> or <code>SHR408</code>) either. Unrelated exceptions and quota failures are still checked. Raw logs remain unchanged
+and are included in the JSON report when <code>-IncludeSensitiveData</code> is used. Do not change XTAP policy to troubleshoot
+an internal-sharing relationship.</p>
 <p><code>XTAPPolicyFound=False</code>, policy-evaluation start messages, and anonymous capability traces alone do not establish an
 XTAP failure. The warning retains its source-log evidence and can coexist with the generic exception finding.
 Mailbox-wide logs can contain failures for other recipients; correlate the failing recipient with the owner/receiver
 pair before attributing the sharing problem to XTAP or changing policy.</p>
-<p>Informational text such as <code>Failed to read user configuration time zone</code> or <code>numberOfFailures: 0</code> is not reported. If any required log is unavailable, negative results for <code>SHR408</code>, <code>SHR409</code>, and <code>SHR414</code> remain <code>NotEvaluated</code>, with evidence identifying the unavailable logs. Exceptions found in available logs are still reported as <code>Detected</code>. A successful scan with no exceptions is reported only when all applicable logs were available, including logs whose entries were all excluded by the one-year filter.</p>
+<p>Informational text such as <code>Failed to read user configuration time zone</code> or <code>numberOfFailures: 0</code> is not reported. If any required log is unavailable, negative results for applicable exception rules (<code>SHR408</code>, <code>SHR409</code>, and <code>SHR414</code>) remain <code>NotEvaluated</code>, with evidence identifying the unavailable logs. Applicable exceptions found in available logs are still reported as <code>Detected</code>. A successful scan with no exceptions is reported only when all applicable logs were available, including logs whose entries were all excluded by the one-year filter.</p>
 <h3 id="receiver-log-freshness">Receiver log freshness</h3>
 <p>For Modern Sharing relationships, the script reads the receiver mailbox's <code>SharingSyncAssistant</code> and <code>Sharing</code> diagnostic logs and compares the newest entry with the time of collection. Timestamps are treated as UTC. Both month-first and day-first formats are accepted; when every date is ambiguous, month-first is assumed.</p>
 <table>
@@ -6814,16 +6829,16 @@ pair before attributing the sharing problem to XTAP or changing policy.</p>
 <tr>
 <td><code>SharingSyncAssistant</code></td>
 <td><code>SHR404</code> warning</td>
-<td><code>SHR405</code> error</td>
+<td><code>SHR405</code> warning</td>
 </tr>
 <tr>
 <td><code>Sharing</code></td>
 <td><code>SHR406</code> warning</td>
-<td><code>SHR407</code> error</td>
+<td><code>SHR407</code> warning</td>
 </tr>
 </tbody>
 </table>
-<p>When the 7-day error is detected, the matching 24-hour warning is reported as <code>NotApplicable</code> because it is superseded. An empty log, a log without parseable timestamps, or a failure to retrieve the log is reported as <code>NotEvaluated</code>. The rules are <code>NotApplicable</code> for legacy MAPI and published-calendar relationships. A log with no recent entries means the sharing sync assistant does not appear to be processing the receiver mailbox; inspect the log and escalate to Microsoft Support if the condition persists. These logs are capped by Exchange (about 500 entries), so a busy mailbox can push older activity out of the log.</p>
+<p>When the 7-day warning is detected, the matching 24-hour warning is reported as <code>NotApplicable</code> because it is superseded. An empty log, a log without parseable timestamps, or a failure to retrieve the log is reported as <code>NotEvaluated</code>. The rules are <code>NotApplicable</code> for legacy MAPI and published-calendar relationships. Stale or unavailable diagnostic logging alone does not prove that sharing is broken; calendar synchronization may still work correctly. Compare the receiver calendar's actual synchronization timestamps and behavior, and escalate to Microsoft Support if synchronization also fails. These logs are capped by Exchange (about 500 entries), so a busy mailbox can push older activity out of the log.</p>
 <h3 id="synchronization-start-date">Synchronization start date</h3>
 <p><code>SharedCalendarSyncStartDate</code> controls how far back calendar data is synchronized to the receiver's local folder. The script evaluates it separately from periodic synchronization health:</p>
 <table>
@@ -7085,7 +7100,7 @@ pair before attributing the sharing problem to XTAP or changing policy.</p>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 2, 2026 19:28:43 UTC">November 2, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 5, 2026 22:20:00 UTC">November 5, 2026</span>
   </span>
 
     
