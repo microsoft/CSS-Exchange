@@ -3,6 +3,9 @@
 ## Behavioral Rules
 
 NEVER commit, push, or create PRs without explicit user instruction.
+NEVER include issue/PR references or this repository's URLs (including files and commits) anywhere in commit messages. Put issue/PR linkage in the PR description.
+Technical links, CVE/KB identifiers, builds, dates, and required attribution/session trailers are allowed.
+ALWAYS verify the complete commit message before committing; historical examples do not override these rules.
 NEVER auto-fix issues found during code review. Report findings only.
 NEVER present code as complete without running `Invoke-CodeFormatterOnFiles` and `SpellCheck.ps1` first.
 ALWAYS report findings and wait for user decision before modifying the repository.
