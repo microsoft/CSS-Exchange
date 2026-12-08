@@ -151,6 +151,7 @@ function Invoke-AnalyzerSecurityCveCheck {
         "Sep26SUv2" = (NewCveEntry @("CVE-2026-96940") @($ex2016, $ex2019, $exSE))
         "Oct26SU"   = (NewCveEntry -CVENames @("CVE-2026-70571", "CVE-2026-77910", "CVE-2026-87692", "CVE-2026-87695", "CVE-2026-87696", "CVE-2026-70279") -ExchangeVersion @($ex2016, $ex2019, $exSE))
         "Nov26SU"   = (NewCveEntry -CVENames @("CVE-2026-118149", "CVE-2026-118150", "CVE-2026-118151", "CVE-2026-118152", "CVE-2026-118153", "CVE-2026-118154", "CVE-2026-118157", "CVE-2026-118207", "CVE-2026-118208") -ExchangeVersion @($exSE))
+        "Dec26SU"   = (NewCveEntry -CVENames @("CVE-2026-118155", "CVE-2026-132569", "CVE-2026-118158", "CVE-2026-132570", "CVE-2026-132571", "CVE-2026-132572", "CVE-2026-132573", "CVE-2026-132575", "CVE-2026-132576", "CVE-2026-132577", "CVE-2026-132578", "CVE-2026-139917", "CVE-2026-139921", "CVE-2026-132579") -ExchangeVersion @($exSE))
     }
 
     # Need to organize the list so oldest CVEs come out first.

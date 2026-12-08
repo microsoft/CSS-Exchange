@@ -269,7 +269,6 @@ Describe "Testing Get-ExchangeBuildVersionInformation.ps1" {
             $results[0].MajorVersion | Should -Be "ExchangeSE"
             $results[0].FriendlyName | Should -Be "Exchange SE RTM Nov26SU"
             $results[0].BuildVersion.ToString() | Should -Be "15.2.2562.57"
-            $results[0].LatestSU | Should -Be $true
         }
     }
 
