@@ -269,11 +269,20 @@ Describe "Testing Get-ExchangeBuildVersionInformation.ps1" {
         It "Nov26SU is available only for Exchange SE" {
             $results = @(Get-ExchangeBuildVersionInformation -FindBySUName "Nov26SU")
             $results.Count | Should -Be 2
-            $results[0].MajorVersion | Should -Be "ExchangeSE"
-            $results[0].FriendlyName | Should -Be "Exchange SE RTM Nov26SU"
-            $results[0].BuildVersion.ToString() | Should -Be "15.2.2562.57"
-            $results[0].IsKnownBuild | Should -BeTrue
-            $results[0].IsUnknownNewerBuild | Should -BeFalse
+            ($results.MajorVersion | Sort-Object -Unique) | Should -Be @("ExchangeSE")
+            ($results.FriendlyName | Sort-Object) | Should -Be @(
+                "Exchange SE CU1 Nov26SU"
+                "Exchange SE RTM Nov26SU"
+            )
+            (($results.BuildVersion | ForEach-Object { $_.ToString() }) | Sort-Object) | Should -Be @(
+                "15.2.2562.57"
+                "15.2.2956.5"
+            )
+
+            foreach ($result in $results) {
+                $result.IsKnownBuild | Should -BeTrue
+                $result.IsUnknownNewerBuild | Should -BeFalse
+            }
         }
     }
 
