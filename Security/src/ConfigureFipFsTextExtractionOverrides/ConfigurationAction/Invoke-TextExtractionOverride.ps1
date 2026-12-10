@@ -25,6 +25,7 @@ function Invoke-TextExtractionOverride {
 
             $VerbosePreference = $Using:VerbosePreference # To be able to write back to the host screen if -Verbose is used.
             $successfulExecution = $false
+            $serviceActionAttempted = $false
             $errorContext = New-Object System.Collections.Generic.List[object]
             $activityBase = "[$env:COMPUTERNAME]"
             $writeProgressParams = @{
@@ -113,6 +114,10 @@ function Invoke-TextExtractionOverride {
                     throw "Unable to get OWA Version Key from Registry. Inner Exception: $_"
                 }
 
+                if ($owaVersion -ge ([System.Version]"15.2.2956.4")) {
+                    throw "OutsideIn overrides are not supported on Exchange Server SE CU1 or later. Detected version: $owaVersion. No configuration or service changes were made."
+                }
+
                 $cu15OrNewer = $owaVersion -ge ([System.Version]"15.2.1748.1")
 
                 if ($cu15OrNewer) {
@@ -133,6 +138,7 @@ function Invoke-TextExtractionOverride {
                 Write-Progress @writeProgressParams
                 # Always Stop the services first
                 # TODO: Determine if we need to stop the services or need to restart
+                $serviceActionAttempted = $true
                 $serviceResult = Invoke-StartStopService -ServiceName "MSExchangeTransport", "FMS" -Action "Stop"
 
                 if ($true -eq $serviceResult) {
@@ -292,7 +298,11 @@ function Invoke-TextExtractionOverride {
                     ServerName          = $env:COMPUTERNAME
                     SuccessfulExecution = $successfulExecution
                     ErrorContext        = $errorContext
-                    ServicesStarted     = $true -eq $serviceResult
+                    ServicesStarted     = if ($serviceActionAttempted) {
+                        $true -eq $serviceResult
+                    } else {
+                        $null
+                    }
                 }
             }
         }
