@@ -53,16 +53,15 @@ function GetOwnerInformation {
         Add-SharingFinding -Severity Warning -Area "PII access" -Issue "Owner PII was redacted, limiting pair-specific checks." -Evidence "The owner DisplayName begins with Redacted." -RecommendedNextStep "Obtain PII access for the owner mailbox database and rerun the pair diagnostics." -Incomplete
     }
 
-    Write-Host -ForegroundColor DarkYellow "Owner Calendar Folder Statistics:"
-    $OwnerCalendarStats = @($script:OwnerCalendarStats)
+    Write-Host -ForegroundColor DarkYellow "Selected Owner Calendar Folder Statistics:"
     $ownerCalendarStat = $script:OwnerSelectedCalendar
 
-    $OwnerCalendarStats | Format-Table -a FolderPath, VisibleItemsInFolder, FolderAndSubfolderSize
-    $ownerDuplicateStyleFolders = Get-DuplicateStyleCalendarFolders -FolderStatistics $OwnerCalendarStats
+    $ownerCalendarStat | Format-Table -AutoSize -Property FolderPath, VisibleItemsInFolder, FolderAndSubfolderSize
+    $ownerDuplicateStyleFolders = Get-DuplicateStyleCalendarFolders -FolderStatistics @($ownerCalendarStat)
     if ($ownerDuplicateStyleFolders.Count -gt 0) {
-        Write-Host -ForegroundColor Yellow "Warning: Owner calendar folders ending in a one- or two-digit numeric suffix may be duplicate folders."
+        Write-Host -ForegroundColor Yellow "Warning: The selected owner calendar folder ends in a one- or two-digit numeric suffix and may be a duplicate folder."
         $ownerDuplicateStyleFolders |
-            Format-Table -AutoSize FolderPath, VisibleItemsInFolder, FolderAndSubfolderSize
+            Format-Table -AutoSize -Property FolderPath, VisibleItemsInFolder, FolderAndSubfolderSize
         Add-SharingFinding -RuleId "SHR112" -Status Detected -Area "Owner calendar naming" -Evidence @{
             folderCount = $ownerDuplicateStyleFolders.Count
             folderNames = @($ownerDuplicateStyleFolders.Name)

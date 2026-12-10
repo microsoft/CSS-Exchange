@@ -14,7 +14,7 @@
             - JSON-backed rollback for reliable restore of original settings
             - Remote execution support via Exchange Management Shell pipeline
             - Optional Microsoft Safety Scanner (MSERT) malware scanning
-            - Extensible design: new CVEs require only a definition file addition
+            - Extensible design: add a definition, register it, and update the CVE ValidateSet
 
         For the legacy single-CVE scripts, see EOMT-Legacy.ps1 and EOMTv2-Legacy.ps1
         in the Security/src/Archive directory.
@@ -53,29 +53,29 @@
         Applies the default (highest priority) CVE mitigation to the local server.
         If -CVE is not specified, an interactive prompt allows selection.
     .EXAMPLE
-        PS C:\> .\EOMT.ps1 -CVE "CVE-2026-42897"
-        Applies the CVE-2026-42897 mitigation to the local server.
+        PS C:\> .\EOMT.ps1 -CVE "CVE-2026-145693"
+        Applies the CVE-2026-145693 mitigation to the local server.
     .EXAMPLE
-        PS C:\> Get-ExchangeServer | .\EOMT.ps1 -CVE "CVE-2026-42897"
-        Applies the CVE-2026-42897 mitigation to all Exchange servers in the organization
+        PS C:\> Get-ExchangeServer | .\EOMT.ps1 -CVE "CVE-2026-145693"
+        Applies the CVE-2026-145693 mitigation to all Exchange servers in the organization
         via pipeline input from Exchange Management Shell.
     .EXAMPLE
-        PS C:\> .\EOMT.ps1 -ExchangeServerNames "EX01", "EX02" -CVE "CVE-2026-42897"
-        Applies the CVE-2026-42897 mitigation to specific servers by name.
+        PS C:\> .\EOMT.ps1 -ExchangeServerNames "EX01", "EX02" -CVE "CVE-2026-145693"
+        Applies the CVE-2026-145693 mitigation to specific servers by name.
     .EXAMPLE
-        PS C:\> .\EOMT.ps1 -RollbackMitigation -CVE "CVE-2026-42897"
-        Rolls back the CVE-2026-42897 mitigation on the local server using the JSON backup.
+        PS C:\> .\EOMT.ps1 -RollbackMitigation -CVE "CVE-2026-145693"
+        Rolls back the CVE-2026-145693 mitigation on the local server using the JSON backup.
     .EXAMPLE
-        PS C:\> Get-ExchangeServer | .\EOMT.ps1 -RollbackMitigation -CVE "CVE-2026-42897"
-        Rolls back the CVE-2026-42897 mitigation on all Exchange servers.
+        PS C:\> Get-ExchangeServer | .\EOMT.ps1 -RollbackMitigation -CVE "CVE-2026-145693"
+        Rolls back the CVE-2026-145693 mitigation on all Exchange servers.
     .EXAMPLE
-        PS C:\> .\EOMT.ps1 -ShowMitigationStatus -CVE "CVE-2026-42897"
-        Displays whether each target server is missing the security fix for CVE-2026-42897.
+        PS C:\> .\EOMT.ps1 -ShowMitigationStatus -CVE "CVE-2026-145693"
+        Displays whether each target server is missing the security fix for CVE-2026-145693.
     .EXAMPLE
         PS C:\> .\EOMT.ps1 -RunMSERT -DoNotRunMitigation
         Runs the Microsoft Safety Scanner without applying any IIS mitigation.
     .EXAMPLE
-        PS C:\> .\EOMT.ps1 -WhatIf -CVE "CVE-2026-42897"
+        PS C:\> .\EOMT.ps1 -WhatIf -CVE "CVE-2026-145693"
         Shows what IIS configuration changes would be made without applying them.
     .LINK
         https://microsoft.github.io/CSS-Exchange/Security/EOMT/
@@ -94,7 +94,7 @@ param(
     [Parameter(Mandatory = $false)]
     [string[]]$SkipExchangeServerNames = $null,
 
-    [ValidateSet("CVE-2021-26855", "CVE-2022-41040", "CVE-2026-42897")]
+    [ValidateSet("CVE-2021-26855", "CVE-2022-41040", "CVE-2026-42897", "CVE-2026-145693")]
     [string]$CVE,
 
     [switch]$RollbackMitigation,
