@@ -64,6 +64,8 @@ function Get-ExchangeBuildVersionInformation {
         $exchangeVersion = $null
         $supportedBuildNumber = $false
         $latestSUBuild = $false
+        $isKnownBuild = $false
+        $isUnknownNewerBuild = $false
         $extendedSupportDate = [string]::Empty
         $cuReleaseDate = [string]::Empty
         $friendlyName = [string]::Empty
@@ -501,7 +503,8 @@ function Get-ExchangeBuildVersionInformation {
             return
         }
 
-        $currentSUInfo = $exchangeBuildDictionary[$exchangeMajorVersion][$cuLevel].SU
+        $currentCUInfo = $exchangeBuildDictionary[$exchangeMajorVersion][$cuLevel]
+        $currentSUInfo = $currentCUInfo.SU
         $compareValue = $exchangeVersion.ToString()
         if ($null -ne $currentSUInfo -and
             $currentSUInfo.ContainsValue($compareValue)) {
@@ -510,6 +513,27 @@ function Get-ExchangeBuildVersionInformation {
                     $suName = $key
                 }
             }
+        }
+
+        $cuEntries = $exchangeBuildDictionary.Values.Values
+        $knownBuilds = @($cuEntries.CU) + @($cuEntries.SU.Values)
+        $isKnownBuild = $knownBuilds -contains $compareValue
+
+        if (-not $isKnownBuild) {
+            $latestSUBuild = $false
+            $latestKnownBuild = @(
+                # Include the CU base to the output stream so there is a known build even when no updates exist.
+                [System.Version]$currentCUInfo.CU
+                if ($null -ne $currentSUInfo) {
+                    foreach ($build in $currentSUInfo.Values) {
+                        # Include all available updates to the output stream for this CU when selecting its newest known build.
+                        [System.Version]$build
+                    }
+                }
+            ) |
+                # Sort the output stream and select the newest build.
+                Sort-Object -Descending | Select-Object -First 1
+            $isUnknownNewerBuild = $null -ne $latestKnownBuild -and $exchangeVersion -gt $latestKnownBuild
         }
     }
     end {
@@ -522,15 +546,20 @@ function Get-ExchangeBuildVersionInformation {
         $friendlyName = "$friendlyName $cuLevel $suName".Trim()
         Write-Verbose "Determined Build Version $friendlyName"
         return [PSCustomObject]@{
-            MajorVersion        = $exchangeMajorVersion
-            FriendlyName        = $friendlyName
-            BuildVersion        = $exchangeVersion
-            CU                  = $cuLevel
-            ReleaseDate         = if (-not([System.String]::IsNullOrEmpty($cuReleaseDate))) { ([System.Convert]::ToDateTime([DateTime]$cuReleaseDate, [System.Globalization.DateTimeFormatInfo]::InvariantInfo)) } else { $null }
-            ExtendedSupportDate = if (-not([System.String]::IsNullOrEmpty($extendedSupportDate))) { ([System.Convert]::ToDateTime([DateTime]$extendedSupportDate, [System.Globalization.DateTimeFormatInfo]::InvariantInfo)) } else { $null }
-            Supported           = $supportedBuildNumber
-            LatestSU            = $latestSUBuild
-            ADLevel             = [PSCustomObject]@{
+            MajorVersion          = $exchangeMajorVersion
+            FriendlyName          = $friendlyName
+            BuildVersion          = $exchangeVersion
+            CU                    = $cuLevel
+            ReleaseDate           = if (-not([System.String]::IsNullOrEmpty($cuReleaseDate))) { ([System.Convert]::ToDateTime([DateTime]$cuReleaseDate, [System.Globalization.DateTimeFormatInfo]::InvariantInfo)) } else { $null }
+            ExtendedSupportDate   = if (-not([System.String]::IsNullOrEmpty($extendedSupportDate))) { ([System.Convert]::ToDateTime([DateTime]$extendedSupportDate, [System.Globalization.DateTimeFormatInfo]::InvariantInfo)) } else { $null }
+            IsSupportedBuild      = $supportedBuildNumber
+            # Whether this exact revision build is considered security-current under the script's known release and servicing policy.
+            IsRevisionBuildSecure = $latestSUBuild
+            # Whether the build number exactly matches a CU base or update in GetExchangeBuildDictionary.
+            IsKnownBuild          = $isKnownBuild
+            # True only for an unknown build newer than the latest catalog build for the determined product and CU.
+            IsUnknownNewerBuild   = $isUnknownNewerBuild
+            ADLevel               = [PSCustomObject]@{
                 SchemaValue = $schemaValue
                 MESOValue   = $mesoValue
                 OrgValue    = $orgValue
