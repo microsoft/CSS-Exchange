@@ -15,6 +15,7 @@ This script is meant to be run on the system where you are running setup from. I
 - More than 1 powershell.exe process up and running
 - If reboot pending. (Add -Verbose to see where)
 - The current AD level of readiness for CU upgrading. Displays warnings if a mismatch is detected.
+- UCMA 4.0 prerequisite check (skipped when the detected Exchange build is SE CU1 or later).
 
 Additional Parameters are used for when they are called out from the `SetupLogReviewer.ps1`
 

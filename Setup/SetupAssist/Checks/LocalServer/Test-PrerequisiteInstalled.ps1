@@ -32,20 +32,6 @@ function Test-PrerequisiteInstalled {
         New-TestResult @params -Result "Failed"
     }
 
-    $params = @{
-        TestName      = "UCMA Installed"
-        Details       = "Not Installed"
-        ReferenceInfo = "https://aka.ms/SA-ServerPrerequisites"
-    }
-
-    try {
-        $results = Get-ItemProperty -Path "HKLM:SOFTWARE\Microsoft\UCMA\{902F4F35-D5DC-4363-8671-D5EF0D26C21D}" -Name Version -ErrorAction Stop
-        $params.Details = "Installed Version: $($results.Version)"
-        New-TestResult @params -Result "Passed"
-    } catch {
-        New-TestResult @params -Result "Failed"
-    }
-
     $installed = @(Get-VisualCRedistributableInstalledVersion)
     $years = @(2012, 2013)
     $currentBuild = $null
@@ -68,8 +54,26 @@ function Test-PrerequisiteInstalled {
         }
     }
 
-    if ($null -ne $currentBuild -and
-        (Test-ExchangeBuildGreaterOrEqualThanBuild -CurrentExchangeBuild $currentBuild -Version "ExchangeSE" -CU "CU1")) {
+    $isExSeCU1OrGreater = $null -ne $currentBuild -and
+    (Test-ExchangeBuildGreaterOrEqualThanBuild -CurrentExchangeBuild $currentBuild -Version "ExchangeSE" -CU "CU1")
+
+    if (-not $isExSeCU1OrGreater) {
+        $params = @{
+            TestName      = "UCMA Installed"
+            Details       = "Not Installed"
+            ReferenceInfo = "https://aka.ms/SA-ServerPrerequisites"
+        }
+
+        try {
+            $results = Get-ItemProperty -Path "HKLM:SOFTWARE\Microsoft\UCMA\{902F4F35-D5DC-4363-8671-D5EF0D26C21D}" -Name Version -ErrorAction Stop
+            $params.Details = "Installed Version: $($results.Version)"
+            New-TestResult @params -Result "Passed"
+        } catch {
+            New-TestResult @params -Result "Failed"
+        }
+    }
+
+    if ($isExSeCU1OrGreater) {
         foreach ($year in $years) {
             if (Test-VisualCRedistributableInstalled -Year $year -Installed $installed) {
                 $params = @{
