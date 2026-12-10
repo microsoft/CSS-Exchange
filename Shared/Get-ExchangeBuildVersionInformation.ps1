@@ -125,13 +125,20 @@ function Get-ExchangeBuildVersionInformation {
             #Latest Version AD Settings
             $schemaValue = 17003
             $mesoValue = 13243
-            $orgValue = 16763
+            $orgValue = 16764
 
             switch ($exchangeVersion) {
-                { $_ -ge (GetBuildVersion $exSE "RTM") } {
+                { $_ -ge (GetBuildVersion -ExchangeVersion $exSE -CU "CU1") } {
+                    $cuLevel = "CU1"
+                    $cuReleaseDate = "12/10/2026"
+                    $supportedBuildNumber = $true
+                    $latestSUBuild = $true
+                }
+                { $_ -lt (GetBuildVersion -ExchangeVersion $exSE -CU "CU1") } {
                     $cuLevel = "RTM"
                     $cuReleaseDate = "07/01/2025"
                     $supportedBuildNumber = $true
+                    $orgValue = 16763
                 }
                 (GetBuildVersion -ExchangeVersion $exSE -CU "RTM" -SU "Dec26SU") { $latestSUBuild = $true }
             }
@@ -935,6 +942,7 @@ function GetExchangeBuildDictionary {
                     "Nov26SU"   = "15.2.2562.57"
                     "Dec26SU"   = "15.2.2562.58"
                 })
+            "CU1" = (NewCUAndSUObject "15.2.2956.4")
         }
     }
 }
