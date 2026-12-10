@@ -132,8 +132,8 @@ function Get-ExchangeBuildVersionInformation {
                     $cuLevel = "CU1"
                     $cuReleaseDate = "12/10/2026"
                     $supportedBuildNumber = $true
-                    $latestSUBuild = $true
                 }
+                (GetBuildVersion -ExchangeVersion $exSE -CU "CU1" -SU "Dec26SU") { $latestSUBuild = $true }
                 { $_ -lt (GetBuildVersion -ExchangeVersion $exSE -CU "CU1") } {
                     $cuLevel = "RTM"
                     $cuReleaseDate = "07/01/2025"
@@ -942,7 +942,10 @@ function GetExchangeBuildDictionary {
                     "Nov26SU"   = "15.2.2562.57"
                     "Dec26SU"   = "15.2.2562.58"
                 })
-            "CU1" = (NewCUAndSUObject "15.2.2956.4")
+            "CU1" = (NewCUAndSUObject "15.2.2956.4" @{
+                    "Nov26SU" = "15.2.2956.5"  # No Release was done, but this will allow for HC to detect these CVEs
+                    "Dec26SU" = "15.2.2956.6"
+                })
         }
     }
 }
