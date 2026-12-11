@@ -5625,7 +5625,11 @@
 </div>
 <div class="admonition warning">
 <p class="admonition-title">Warning</p>
-<p>If you are running this script against an Exchange 2019 CU15 server or newer, make sure you are using the latest version of the script as there has been changes done to the script to account for what is supported with this version of Exchange.</p>
+<p>If you are running this script against an Exchange 2019 CU15 or Exchange Server SE RTM server, make sure you are using the latest version of the script to account for what is supported with these versions of Exchange.</p>
+</div>
+<div class="admonition warning">
+<p class="admonition-title">Exchange Server SE CU1 and later</p>
+<p>This script does not support Exchange Server SE CU1 or later. All configuration actions, including rollback, are blocked on these servers before services are stopped or configuration files are changed. OutsideIn requires the Visual C++ 2012/2013 runtime libraries, which Exchange Server no longer requires starting with SE CU1. Keep the default DocParser configuration on these versions.</p>
 </div>
 <h2 id="requirements">Requirements</h2>
 <p>This script <strong>must</strong> be run as Administrator in <code>Exchange Management Shell (EMS)</code>. The user must be a member of the <code>Organization Management</code> role group.</p>
@@ -5705,7 +5709,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="August 29, 2024 16:14:35 UTC">August 29, 2024</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 10, 2026 19:17:21 UTC">December 10, 2026</span>
   </span>
 
     
