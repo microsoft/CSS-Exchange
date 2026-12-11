@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<!DOCTYPE html>
+<html>
+<head>
+<title>Hybrid Free Busy Configuration Checker</title>
+<style>
+body {
+  font-family: Arial;
+  background-color: white;
+}
+table, th {
+max-width: 95%;
+margin-left: 2%;
+margin-right: 2%;
+  border: 1px solid black;
+  border-collapse: collapse;
+  padding: 5px;
+  font-family: Courier;
+  background-color: white;
+  table-layout: fixed;
+   font-family: Arial;
+}
+td {
+  border: 1px solid black;
+  border-collapse: collapse;
+  padding: 5px;
+  font-family: Arial;
+  background-color: white;
+  width: 50%;
+  max-width: 50%;
+  word-wrap: break-word;
+}
+th {
+  background-color: blue;
+  text-align: left;
+   font-family: Arial;
+}
+.green { color: green; }
+.red { color: red; }
+.yellow { color: yellow; }
+.white { color: white; }
+.black { color: black; }
+.orange { color: orange; }
+.Black {
+  font-weight: 500;
+}
+ p {
+  font-weight : 548;
+}
+h1 {
+  color: #00a2ed;
+  padding-left: 2%;
+}
+h2 {
+  color: #00a2ed;
+  padding-left: 2%;
+}
+h3 {
+  color: #00a2ed;
+  padding-left: 2%;
+}
+ul {
+  padding-left: 8%;
+}
+
+.microsoft {
+background-color: #f25022;
+box-shadow:
+    28px 0 0 0 #7fba00,
+    0 28px 0 0 #00a4ef,
+    28px 28px 0 0 #ffb900;
+height: 25px;
+width: 25px;
+margin-top: 1%;
+margin-right: 1%;
+}
+.hybrid-finding-status { display: inline-block; margin-bottom: 8px; padding: 2px 9px; border: 1px solid currentColor; border-radius: 999px; font-weight: 700; }
+.hybrid-finding-status--pass { color: #087443; background-color: #e8f7ee; }
+.hybrid-finding-status--fail { color: #b42332; background-color: #fdecee; }
+.hybrid-finding-status--warning { color: #925b0a; background-color: #fff4df; }
+.hybrid-finding-status--neutral { color: #52657b; background-color: #edf2f8; }
+.hybrid-finding-details { white-space: pre-line; }
+</style>
+</head>
+<body>
+        <div class='Black' style='display: -webkit-box;margin-left: 2%;'>
+        <div class='microsoft'></div>
+        <h1 style='padding-left: 2%;'>Microsoft CSS - Exchange Hybrid Free Busy Configuration Checker</h1></div>
+
+
+     <div class='Black' style = 'padding-left: 0%;'>
+          <h2><b>Parameters:</b></h2>
+          <ul>
+            <li>
+              <p>Log File Path:</p>
+              <span style='color:green; font-weight:500; padding-left:2%;'>C:\Diagnostics\FreeBusyChecker_sample.txt</span>
+            </li>
+            <li>
+              <p>Office 365 Domain:</p>
+              <span style='color:green; font-weight:500; padding-left:2%'>contoso.mail.onmicrosoft.com</span>
+            </li>
+            <li>
+              <p>AD root Domain:</p>
+              <span style='color:green; font-weight:500; padding-left:2%'>contoso.example</span>
+            </li>
+            <li>
+              <p>Exchange On Premises Domain:</p>
+              <span style='color:green; font-weight:500; padding-left:2%'>contoso.example</span>
+            </li>
+            <li>
+              <p>Exchange On Premises External EWS url:</p>
+              <span style='color:green; font-weight:500; padding-left:2%'>https://mail.contoso.example/EWS/Exchange.asmx</span>
+            </li>
+            <li>
+              <p>On Premises Hybrid Mailbox:</p>
+              <span style='color:green; font-weight:500; padding-left:2%'>alex@contoso.example</span>
+            </li>
+            <li>
+              <p>Exchange Online Mailbox:</p>
+              <span style='color:green; font-weight:500; padding-left:2%'>sam@contoso.example</span>
+            </li>
+          </ul>
+        </div>
+        <div class='Black'  style = 'padding-left: 0%;'><h2>Configuration:</h2></div>
+        <p style='margin-left:2%;'>TLS 1.2 should be Enabled in order for Hybrid Free Busy to work. To confirm TLS Settings please Run the HealthChecker Script</p>
+          <ul>
+            <li><a href='https://microsoft.github.io/CSS-Exchange/Diagnostics/HealthChecker/'>Microsoft Exchange Health Checker Script</a></li>
+          </ul>
+        <h3>Useful Links</h3>
+          <ul>
+            <li><a href='https://techcommunity.microsoft.com/t5/exchange-team-blog/demystifying-hybrid-free-busy-finding-errors-and-troubleshooting/ba-p/607727'>Demystifying Hybrid Free Busy: Finding Errors and Troubleshooting</a></li>
+            <li><a href='https://support.microsoft.com/en-us/topic/how-to-troubleshoot-free-busy-issues-in-a-hybrid-deployment-of-on-premises-exchange-Server-and-exchange-online-in-office-365-ae03e199-b439-a84f-8db6-11bc0d7fbdf0'>How to Troubleshoot Free Busy Issues in a Hybrid Deployment of On-Premises Exchange Server and Exchange Online in Office 365</a></li>
+            <li><a href='https://techcommunity.microsoft.com/t5/exchange-team-blog/the-hybrid-mesh/ba-p/605910'>The Hybrid Mesh</a></li>
+            <li><a href='https://techcommunity.microsoft.com/t5/exchange-team-blog/how-to-address-federation-trust-issues-in-hybrid-configuration/ba-p/1144285'>How to Address Federation Trust Issues in Hybrid Configuration</a></li>
+            <li><a href='https://learn.microsoft.com/en-us/microsoft-365/enterprise/urls-and-ip-address-ranges?redirectSourcePath=%252farticle%252fOffice-365-URLs-and-IP-address-ranges-8548a211-3fe7-47cb-abb1-355ea5aa88a2&view=o365-worldwide'>Office 365 URLs and IP Address Ranges</a></li>
+            <li><a href='https://techcommunity.microsoft.com/legacyfs/online/media/2019/01/FB_Errors.FixesV6.pdf'>Free Busy Errors and Fixes</a></li>
+          </ul>
+          <h2>Synthetic diagnostic example</h2><p style="margin-left:2%;">These findings are examples, not live validation results.</p><table id="diagnostics" style="width:96%;"><tr><th ColSpan='2' style='color:white;'>Dedicated hybrid application / Graph availability</th></tr><tr><td>Graph routing override</td><td><span class='hybrid-finding-status hybrid-finding-status--pass'>Pass</span><div class='hybrid-finding-details'>The effective SettingOverride/RouteThroughMSGraph setting is enabled.</div></td></tr><tr><td>AuthServer GraphBaseUrl</td><td><span class='hybrid-finding-status hybrid-finding-status--fail'>Fail</span><div class='hybrid-finding-details'>The sample AuthServer does not use the expected Graph endpoint: https://graph.microsoft.com.</div></td></tr><tr><td>Organization Graph workflow builds</td><td><span class='hybrid-finding-status hybrid-finding-status--warning'>Warning</span><div class='hybrid-finding-details'>The installed build could not be verified on one sample server. Do not assume organization-wide readiness.</div></td></tr><tr><td>Cloud application inspection</td><td><span class='hybrid-finding-status hybrid-finding-status--neutral'>Not verified</span><div class='hybrid-finding-details'>The sample directory lookup did not complete. Permissions, consent, and certificate registration were not verified.</div></td></tr><tr><td>Graph availability probe</td><td><span class='hybrid-finding-status hybrid-finding-status--neutral'>Not checked</span><div class='hybrid-finding-details'>No Graph request was made in this synthetic example.</div></td></tr><tr><th ColSpan='2' style='color:white;'>Summary - Application Account</th></tr><tr><td>LinkedAccount lookup</td><td><span class='hybrid-finding-status hybrid-finding-status--pass'>Pass</span><div class='hybrid-finding-details'>Get-User resolved CN=Exchange Online-ApplicationAccount,OU=Recipients,DC=contoso,DC=example.</div></td></tr><tr><td>RecipientTypeDetails</td><td><span class='hybrid-finding-status hybrid-finding-status--pass'>Pass</span><div class='hybrid-finding-details'>Actual: LinkedUser. Expected: LinkedUser.</div></td></tr></table>
+</body>
+</html>

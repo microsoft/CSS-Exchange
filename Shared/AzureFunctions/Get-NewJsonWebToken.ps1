@@ -1,6 +1,8 @@
 ﻿# Copyright (c) Microsoft Corporation.
 # Licensed under the MIT License.
 
+. $PSScriptRoot\..\Invoke-CatchActionError.ps1
+
 function Get-NewJsonWebToken {
     [CmdletBinding()]
     param (
@@ -25,7 +27,10 @@ function Get-NewJsonWebToken {
 
         [ValidateSet("RS256", "RS384", "RS512")]
         [Parameter(Mandatory = $false)]
-        [string]$SigningAlgorithm = "RS256"
+        [string]$SigningAlgorithm = "RS256",
+
+        [Parameter(Mandatory = $false)]
+        [ScriptBlock]$CatchActionFunction
     )
 
     <#
@@ -39,84 +44,55 @@ function Get-NewJsonWebToken {
 
     begin {
         Write-Verbose "Calling $($MyInvocation.MyCommand)"
+        $token = $null
+        $privateKey = $null
     }
     process {
         try {
-            $certificate = Get-ChildItem Cert:\$CertificateStore\My\$CertificateThumbprint
-            if ($certificate.HasPrivateKey) {
-                $privateKey = [System.Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPrivateKey($certificate)
-                # Base64url-encoded SHA-1 thumbprint of the X.509 certificate's DER encoding
-                $x5t = [System.Convert]::ToBase64String($certificate.GetCertHash())
-                $x5t = ((($x5t).Replace("\+", "-")).Replace("/", "_")).Replace("=", "")
-                Write-Verbose "x5t is: $x5t"
-            } else {
-                Write-Verbose "We don't have a private key for certificate: $CertificateThumbprint and so cannot sign the token"
-                return
+            $certificatePath = "Cert:\$CertificateStore\My\$($CertificateThumbprint.Trim())"
+            [System.Security.Cryptography.X509Certificates.X509Certificate2]$certificate = Get-Item -LiteralPath $certificatePath -ErrorAction Stop
+            if ($null -eq $certificate) {
+                throw "Certificate $CertificateThumbprint was not found in $CertificateStore\My."
             }
+            if (-not $certificate.HasPrivateKey) {
+                throw "Certificate $CertificateThumbprint in $CertificateStore\My does not have a private key."
+            }
+            $privateKey = [System.Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPrivateKey($certificate)
+            if ($null -eq $privateKey) {
+                throw "Certificate $CertificateThumbprint does not provide an RSA private key for $SigningAlgorithm."
+            }
+            $x5t = [Convert]::ToBase64String($certificate.GetCertHash()).TrimEnd("=").Replace("+", "-").Replace("/", "_")
+            $header = [ordered]@{ alg = $SigningAlgorithm; typ = "JWT"; x5t = $x5t }
+            $payload = @{
+                iat = [Math]::Round((Get-Date).ToUniversalTime().Subtract((Get-Date -Date "01/01/1970")).TotalSeconds)
+                exp = [Math]::Round((Get-Date).ToUniversalTime().Subtract((Get-Date -Date "01/01/1970")).TotalSeconds) + $TokenLifetimeInSeconds
+            }
+            if (-not [string]::IsNullOrEmpty($Issuer)) { $payload.Add("iss", $Issuer) }
+            if (-not [string]::IsNullOrEmpty($Audience)) { $payload.Add("aud", $Audience) }
+            if (-not [string]::IsNullOrEmpty($Subject)) { $payload.Add("sub", $Subject) }
+            $headerJson = $header | ConvertTo-Json -Compress
+            $payloadJson = $payload | ConvertTo-Json -Compress
+            $headerBase64 = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($headerJson)).TrimEnd("=").Replace("+", "-").Replace("/", "_")
+            $payloadBase64 = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($payloadJson)).TrimEnd("=").Replace("+", "-").Replace("/", "_")
+            $signatureInput = [System.Text.Encoding]::ASCII.GetBytes("$headerBase64.$payloadBase64")
+            $hashAlgorithm = switch ($SigningAlgorithm) {
+                "RS384" { [Security.Cryptography.HashAlgorithmName]::SHA384 }
+                "RS512" { [Security.Cryptography.HashAlgorithmName]::SHA512 }
+                default { [Security.Cryptography.HashAlgorithmName]::SHA256 }
+            }
+            $signature = $privateKey.SignData($signatureInput, $hashAlgorithm, [Security.Cryptography.RSASignaturePadding]::Pkcs1)
+            $signatureBase64 = [Convert]::ToBase64String($signature).TrimEnd("=").Replace("+", "-").Replace("/", "_")
+            $token = "$headerBase64.$payloadBase64.$signatureBase64"
         } catch {
-            Write-Verbose "Unable to import the certificate - Exception: $($Error[0].Exception.Message)"
-            return
+            Write-Warning "Unable to sign a JWT with certificate $CertificateThumbprint in $CertificateStore\My. $($_.Exception.Message)"
+            Invoke-CatchActionError -CatchActionFunction $CatchActionFunction
+        } finally {
+            if ($null -ne $privateKey) {
+                $privateKey.Dispose()
+            }
         }
-
-        $header = [ordered]@{
-            alg = $SigningAlgorithm
-            typ = "JWT"
-            x5t = $x5t
-        }
-
-        # "iat" (issued at) and "exp" (expiration time) must be UTC and in UNIX time format
-        $payload = @{
-            iat = [Math]::Round((Get-Date).ToUniversalTime().Subtract((Get-Date -Date "01/01/1970")).TotalSeconds)
-            exp = [Math]::Round((Get-Date).ToUniversalTime().Subtract((Get-Date -Date "01/01/1970")).TotalSeconds) + $TokenLifetimeInSeconds
-        }
-
-        # Issuer, Audience and Subject are optional as per RFC 7519
-        if (-not([System.String]::IsNullOrEmpty($Issuer))) {
-            Write-Verbose "Issuer: $Issuer will be added to payload"
-            $payload.Add("iss", $Issuer)
-        }
-
-        if (-not([System.String]::IsNullOrEmpty($Audience))) {
-            Write-Verbose "Audience: $Audience will be added to payload"
-            $payload.Add("aud", $Audience)
-        }
-
-        if (-not([System.String]::IsNullOrEmpty($Subject))) {
-            Write-Verbose "Subject: $Subject will be added to payload"
-            $payload.Add("sub", $Subject)
-        }
-
-        $headerJson = $header | ConvertTo-Json -Compress
-        $payloadJson = $payload | ConvertTo-Json -Compress
-
-        $headerBase64 = [Convert]::ToBase64String([System.Text.Encoding]::ASCII.GetBytes($headerJson)).Split("=")[0].Replace("+", "-").Replace("/", "_")
-        $payloadBase64 = [Convert]::ToBase64String([System.Text.Encoding]::ASCII.GetBytes($payloadJson)).Split("=")[0].Replace("+", "-").Replace("/", "_")
-
-        $signatureInput = [System.Text.Encoding]::ASCII.GetBytes("$headerBase64.$payloadBase64")
-
-        Write-Verbose "Header (Base64) is: $headerBase64"
-        Write-Verbose "Payload (Base64) is: $payloadBase64"
-        Write-Verbose "Signature input is: $signatureInput"
-
-        $signingAlgorithmToUse = switch ($SigningAlgorithm) {
-            ("RS384") { [Security.Cryptography.HashAlgorithmName]::SHA384 }
-            ("RS512") { [Security.Cryptography.HashAlgorithmName]::SHA512 }
-            default { [Security.Cryptography.HashAlgorithmName]::SHA256 }
-        }
-        Write-Verbose "Signing the Json Web Token using: $SigningAlgorithm"
-
-        $signature = $privateKey.SignData($signatureInput, $signingAlgorithmToUse, [Security.Cryptography.RSASignaturePadding]::Pkcs1)
-        $signature = [Convert]::ToBase64String($signature).Split("=")[0].Replace("+", "-").Replace("/", "_")
     }
     end {
-        if ((-not([System.String]::IsNullOrEmpty($headerBase64))) -and
-            (-not([System.String]::IsNullOrEmpty($payloadBase64))) -and
-            (-not([System.String]::IsNullOrEmpty($signature)))) {
-            Write-Verbose "Returning Json Web Token"
-            return ("$headerBase64.$payloadBase64.$signature")
-        } else {
-            Write-Verbose "Unable to create Json Web Token"
-            return
-        }
+        return $token
     }
 }
