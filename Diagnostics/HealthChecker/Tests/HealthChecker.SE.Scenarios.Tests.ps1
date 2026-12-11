@@ -445,6 +445,23 @@ Describe "Exchange SE Scenarios Testing" {
 
     Context "Physical Hardware Scenario" {
         BeforeAll {
+            Mock Get-ExSetupFileVersionInfo {
+                $exSetup = Import-Clixml -Path "$Script:MockDataCollectionRoot\Exchange\ExSetup.xml"
+                $exSetup.FileVersion = "15.02.2956.004"
+                $exSetup.ProductVersion = "15.02.2956.004"
+                $exSetup.FileBuildPart = $exSetup.ProductBuildPart = 2956
+                $exSetup.FilePrivatePart = $exSetup.ProductPrivatePart = 4
+                $exSetup.FileVersionRaw = $exSetup.ProductVersionRaw = [version]"15.2.2956.4"
+                return $exSetup
+            }
+
+            Mock -CommandName Get-VisualCRedistributableInstalledVersion -MockWith {
+                return [PSCustomObject]@{
+                    DisplayName    = "Microsoft Visual C++ v14 Redistributable (x64)"
+                    DisplayVersion = "14.52.37025.0"
+                }
+            }
+
             # Physical server hardware mocks
             Mock Get-WmiObjectHandler -ParameterFilter { $Class -eq "Win32_ComputerSystem" } `
                 -MockWith { return Import-Clixml "$Script:MockDataCollectionRoot\Hardware\Physical_Win32_ComputerSystem1.xml" }
@@ -485,6 +502,23 @@ Describe "Exchange SE Scenarios Testing" {
             }
 
             SetDefaultRunOfHealthChecker "Debug_SE_Scenario3_Physical_Results.xml"
+        }
+
+        It -Name "Displays Exchange SE CU1" -Test {
+            SetActiveDisplayGrouping -Name "Exchange Information"
+            TestObjectMatch -Name "Version" -ResultValue "Exchange SE CU1"
+        }
+
+        It -Name "Does not display absent Visual C++ 2012 or 2013" -Test {
+            SetActiveDisplayGrouping -Name "Operating System Information"
+            $Script:ActiveGrouping |
+                Where-Object { $_.Name -in @("Visual C++ 2012 x64", "Visual C++ 2013 x64") } |
+                Should -BeNullOrEmpty
+        }
+
+        It -Name "Displays Visual C++ v14 as current and green" -Test {
+            SetActiveDisplayGrouping -Name "Operating System Information"
+            TestObjectMatch -Name "Visual C++ v14 x64" -ResultValue "14.52.37025.0 Version is current" -WriteType "Green"
         }
 
         It "Dynamic Public Folder Mailboxes" {

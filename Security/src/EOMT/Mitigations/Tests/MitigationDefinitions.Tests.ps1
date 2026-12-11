@@ -186,18 +186,79 @@ Describe "Testing MitigationDefinitions" {
         }
     }
 
-    Context "Get-MitigationDefinition function" {
+    Context "Interactive CVE selection" {
 
-        It "Defaults to the new CVE while preserving existing CVE selection order" {
-            $orderedDefinitions = @($script:MitigationDefinitionMap.Keys | ForEach-Object {
-                    Get-MitigationDefinition -CVE $_
-                } | Sort-Object -Property Priority)
+        BeforeAll {
+            $entryPointPath = Join-Path -Path $Script:parentPath -ChildPath "..\EOMT.ps1"
+            $entryPoint = [System.Management.Automation.Language.Parser]::ParseFile($entryPointPath, [ref]$null, [ref]$null)
+            $selectionStatement = $entryPoint.BeginBlock.Statements | Where-Object {
+                $_ -is [System.Management.Automation.Language.IfStatementAst] -and
+                $_.Clauses[0].Item1.Extent.Text -eq '[string]::IsNullOrEmpty($CVE)'
+            }
+            # Run the production prompt without initializing logging or accessing Exchange/IIS.
+            $Script:selectionBlock = [ScriptBlock]::Create($selectionStatement.Extent.Text)
+        }
 
-            $orderedDefinitions.Id | Should -Be @(
+        BeforeEach {
+            . $Script:parentPath\MitigationDefinitions.ps1
+            Mock Write-Host {}
+            Mock Read-Host { "" }
+        }
+
+        It "Preserves the menu order and selects the highest priority when Enter is pressed" {
+            $CVE = $null
+
+            . $Script:selectionBlock
+
+            $availableCVEs | Should -Be @(
                 "CVE-2026-145693", "CVE-2026-42897", "CVE-2022-41040", "CVE-2021-26855"
             )
-            $orderedDefinitions[0].Priority | Should -Be 0
+            $CVE | Should -Be "CVE-2026-145693"
+            Should -Invoke -CommandName Read-Host -Times 1 -Exactly
         }
+
+        It "Makes a newly registered higher priority the default without requiring consecutive values" {
+            $CVE = $null
+            $maximumPriority = ($script:MitigationDefinitionMap.Keys | ForEach-Object {
+                    Get-MitigationDefinition -CVE $_
+                } | Measure-Object -Property Priority -Maximum).Maximum
+            $newPriority = [int]$maximumPriority + 10
+            $script:MitigationDefinitionMap["CVE-2099-99999"] = {
+                [PSCustomObject]@{ Id = "CVE-2099-99999"; Priority = $newPriority }
+            }.GetNewClosure()
+
+            . $Script:selectionBlock
+
+            $CVE | Should -Be "CVE-2099-99999"
+            $availableCVEs | Should -Be @(
+                "CVE-2099-99999", "CVE-2026-145693", "CVE-2026-42897", "CVE-2022-41040", "CVE-2021-26855"
+            )
+        }
+
+        It "Selects the requested CVE for input <Selection>" -ForEach @(
+            @{ Selection = "2"; ExpectedCVE = "CVE-2026-42897" }
+            @{ Selection = "CVE-2022-41040"; ExpectedCVE = "CVE-2022-41040" }
+        ) {
+            $CVE = $null
+            Mock Read-Host { $Selection }
+
+            . $Script:selectionBlock
+
+            $CVE | Should -Be $ExpectedCVE
+        }
+
+        It "Does not prompt when a CVE is explicitly provided" {
+            $CVE = "CVE-2021-26855"
+
+            . $Script:selectionBlock
+
+            $CVE | Should -Be "CVE-2021-26855"
+            Should -Invoke -CommandName Read-Host -Times 0 -Exactly
+            Should -Invoke -CommandName Write-Host -Times 0 -Exactly
+        }
+    }
+
+    Context "Get-MitigationDefinition function" {
 
         It "Accepts every registered CVE through the entry point parameter validation" {
             $entryPointPath = Join-Path -Path $Script:parentPath -ChildPath "..\EOMT.ps1"

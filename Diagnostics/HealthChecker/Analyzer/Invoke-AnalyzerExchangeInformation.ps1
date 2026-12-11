@@ -24,6 +24,7 @@ function Invoke-AnalyzerExchangeInformation {
     Write-Verbose "Calling: $($MyInvocation.MyCommand)"
     $keyExchangeInformation = Get-DisplayResultsGroupingKey -Name "Exchange Information"  -DisplayOrder $Order
     $exchangeInformation = $HealthServerObject.ExchangeInformation
+    $buildVersion = $exchangeInformation.BuildInformation.VersionInformation
     $hardwareInformation = $HealthServerObject.HardwareInformation
     $getWebServicesVirtualDirectory = $exchangeInformation.VirtualDirectories.GetWebServicesVirtualDirectory |
         Where-Object { $_.Name -eq "EWS (Default Web Site)" }
@@ -72,7 +73,7 @@ function Invoke-AnalyzerExchangeInformation {
         Add-AnalyzedResultInformation @params
     }
 
-    if ($exchangeInformation.BuildInformation.VersionInformation.Supported -eq $false) {
+    if ($buildVersion.IsSupportedBuild -eq $false) {
         $daysOld = (([DateTime]::Now) - $exchangeInformation.BuildInformation.VersionInformation.ReleaseDate).Days
 
         $params = $baseParams + @{
@@ -189,9 +190,19 @@ function Invoke-AnalyzerExchangeInformation {
         }
     }
 
-    # Both must be true. We need to be out of extended support AND no longer consider the latest SU the latest SU for this version to be secure.
+    if ($buildVersion.IsUnknownNewerBuild) {
+        $params = $baseParams + @{
+            Name                   = "Warning"
+            Details                = "Installed build $($buildVersion.BuildVersion) is newer than this version of HealthChecker's build catalog. Update HealthChecker and run it again. Security update status cannot be determined from the current catalog."
+            DisplayWriteType       = "Yellow"
+            DisplayCustomTabNumber = 2
+        }
+        Add-AnalyzedResultInformation @params
+    }
+
+    # Keep retirement findings independent of unknown-build warnings.
     if ($extendedSupportDate -le ([DateTime]::Now) -and
-        $exchangeInformation.BuildInformation.VersionInformation.LatestSU -eq $false) {
+        $buildVersion.IsRevisionBuildSecure -eq $false) {
         $params = $baseParams + @{
             Details                = "Error: Your Exchange server is out of support and no longer receives SUs." +
             "`n`t`tIt is now considered persistently vulnerable and it should be decommissioned ASAP."
@@ -199,14 +210,15 @@ function Invoke-AnalyzerExchangeInformation {
             DisplayCustomTabNumber = 2
         }
         Add-AnalyzedResultInformation @params
-    } elseif ($exchangeInformation.BuildInformation.VersionInformation.LatestSU -eq $false) {
+    } elseif ($buildVersion.IsRevisionBuildSecure -eq $false -and
+        -not $buildVersion.IsUnknownNewerBuild) {
         $params = $baseParams + @{
             Details                = "Not on the latest SU. More Information: https://aka.ms/HC-ExBuilds"
             DisplayWriteType       = "Yellow"
             DisplayCustomTabNumber = 2
         }
         Add-AnalyzedResultInformation @params
-    } else {
+    } elseif ($buildVersion.IsRevisionBuildSecure -eq $true) {
         # Now we need to check to see if we are on the latest build or not.
         $latestBuild = (GetExchangeBuildDictionary)[$exchangeInformation.BuildInformation.VersionInformation.MajorVersion][$exchangeInformation.BuildInformation.VersionInformation.CU].SU.Values |
             ForEach-Object { [System.Version]$_ } |

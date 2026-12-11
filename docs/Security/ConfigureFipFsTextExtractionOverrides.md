@@ -23,7 +23,11 @@ Details about the security vulnerability can be found in the [MSRC security advi
 
 !!! warning "Warning"
 
-      If you are running this script against an Exchange 2019 CU15 server or newer, make sure you are using the latest version of the script as there has been changes done to the script to account for what is supported with this version of Exchange.
+      If you are running this script against an Exchange 2019 CU15 or Exchange Server SE RTM server, make sure you are using the latest version of the script to account for what is supported with these versions of Exchange.
+
+!!! warning "Exchange Server SE CU1 and later"
+
+      This script does not support Exchange Server SE CU1 or later. All configuration actions, including rollback, are blocked on these servers before services are stopped or configuration files are changed. OutsideIn requires the Visual C++ 2012/2013 runtime libraries, which Exchange Server no longer requires starting with SE CU1. Keep the default DocParser configuration on these versions.
 
 ## Requirements
 

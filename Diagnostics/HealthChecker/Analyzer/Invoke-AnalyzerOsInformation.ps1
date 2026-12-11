@@ -388,52 +388,71 @@ function Invoke-AnalyzerOsInformation {
         Add-AnalyzedResultInformation @params
     }
 
-    $displayWriteType2012 = $displayWriteType2013 = "Red"
-    $displayValue2012 = $displayValue2013 = $defaultValue = "Error --- Unknown"
+    $isExSeCU1OrGreater = $null
+    Test-ExchangeBuildGreaterOrEqualThanBuild -CurrentExchangeBuild $currentExchangeBuild -Version $exSE -CU "CU1" |
+        Invoke-RemotePipelineHandler -Result ([ref]$isExSeCU1OrGreater)
 
-    if ($null -ne $osInformation.VcRedistributable) {
-
-        $installed2012 = Get-VisualCRedistributableLatest 2012 $osInformation.VcRedistributable
-        $installed2013 = Get-VisualCRedistributableLatest 2013 $osInformation.VcRedistributable
-
-        if (Test-VisualCRedistributableUpToDate -Year 2012 -Installed $osInformation.VcRedistributable) {
-            $displayWriteType2012 = "Green"
-            $displayValue2012 = "$($installed2012.DisplayVersion) Version is current"
-        } elseif (Test-VisualCRedistributableInstalled -Year 2012 -Installed $osInformation.VcRedistributable) {
-            $displayValue2012 = "Redistributable is outdated ($($installed2012.DisplayVersion)). Update the Visual C++ 2012 version."
-            $displayWriteType2012 = "Yellow"
-        }
-
-        if (Test-VisualCRedistributableUpToDate -Year 2013 -Installed $osInformation.VcRedistributable) {
-            $displayWriteType2013 = "Green"
-            $displayValue2013 = "$($installed2013.DisplayVersion) Version is current"
-        } elseif (Test-VisualCRedistributableInstalled -Year 2013 -Installed $osInformation.VcRedistributable) {
-            $displayValue2013 = "Redistributable is outdated ($($installed2013.DisplayVersion)). Update the Visual C++ 2013 version."
-            $displayWriteType2013 = "Yellow"
-        }
+    $years = @(2012)
+    if ($isExSeCU1OrGreater) {
+        $years = @(14, 2012, 2013)
+    } elseif ($exchangeInformation.GetExchangeServer.IsEdgeServer -eq $false) {
+        $years += 2013
     }
 
-    $params = $baseParams + @{
-        Name             = "Visual C++ 2012 x64"
-        Details          = $displayValue2012
-        DisplayWriteType = $displayWriteType2012
-    }
-    Add-AnalyzedResultInformation @params
+    $installed = @($osInformation.VcRedistributable)
+    $legacyOutdated = $false
+    $legacyMissing = $false
 
-    if ($exchangeInformation.GetExchangeServer.IsEdgeServer -eq $false) {
+    foreach ($year in $years) {
+        $latest = Get-VisualCRedistributableLatest -Year $year -Installed $installed
+        $displayWriteType = "Red"
+        $displayValue = "Error --- Unknown"
+        $versionName = "$year"
+
+        if ($year -eq 14) {
+            $versionName = "v14"
+            $v14Info = Get-VisualCRedistributableInfo -Year $year
+            $displayValue = "Redistributable is not installed. Install Visual C++ v14 x64 version $($v14Info.VersionNumber) or later."
+        }
+
+        if ($isExSeCU1OrGreater -and $year -ne 14) {
+            if ($null -eq $latest) {
+                continue
+            }
+            $displayWriteType = "Yellow"
+            $displayValue = "$($latest.DisplayVersion) - No longer required by Exchange SE CU1 or later. Removal is recommended, but not required. Other applications may still require this package."
+        } elseif (Test-VisualCRedistributableUpToDate -Year $year -Installed $installed) {
+            $displayWriteType = "Green"
+            $displayValue = "$($latest.DisplayVersion) Version is current"
+        } elseif ($null -ne $latest) {
+            $displayWriteType = "Yellow"
+            $displayValue = "Redistributable is outdated ($($latest.DisplayVersion)). Update the Visual C++ $year version."
+            if ($year -eq 14) {
+                $displayValue = "Redistributable is outdated ($($latest.DisplayVersion)). Update to Visual C++ v14 x64 version $($v14Info.VersionNumber) or later."
+            }
+        }
+
         $params = $baseParams + @{
-            Name             = "Visual C++ 2013 x64"
-            Details          = $displayValue2013
-            DisplayWriteType = $displayWriteType2013
+            Name             = "Visual C++ $versionName x64"
+            Details          = $displayValue
+            DisplayWriteType = $displayWriteType
         }
         Add-AnalyzedResultInformation @params
+
+        if ($year -eq 14 -and $displayWriteType -ne "Green") {
+            $params = $baseParams + @{
+                Details                = "Download: $($v14Info.DownloadUrl)`r`n`t`tMore information: https://aka.ms/HC-LatestVC"
+                DisplayWriteType       = $displayWriteType
+                DisplayCustomTabNumber = 2
+            }
+            Add-AnalyzedResultInformation @params
+        } elseif (-not $isExSeCU1OrGreater) {
+            $legacyOutdated = $legacyOutdated -or $displayWriteType -eq "Yellow"
+            $legacyMissing = $legacyMissing -or $displayWriteType -eq "Red"
+        }
     }
 
-    if (($exchangeInformation.GetExchangeServer.IsEdgeServer -eq $false -and
-            ($displayWriteType2012 -eq "Yellow" -or
-            $displayWriteType2013 -eq "Yellow")) -or
-        $displayWriteType2012 -eq "Yellow") {
-
+    if ($legacyOutdated) {
         $params = $baseParams + @{
             Details                = "Note: Exchange requires the Visual C++ 2012 and 2013 Redistributable specifically. These are not replaced by newer versions.`r`n`t`tFor more information please visit: https://aka.ms/HC-LatestVC"
             DisplayWriteType       = "Yellow"
@@ -442,10 +461,7 @@ function Invoke-AnalyzerOsInformation {
         Add-AnalyzedResultInformation @params
     }
 
-    if ($defaultValue -eq $displayValue2012 -or
-        ($exchangeInformation.GetExchangeServer.IsEdgeServer -eq $false -and
-        $displayValue2013 -eq $defaultValue)) {
-
+    if ($legacyMissing) {
         $params = $baseParams + @{
             Details                = "ERROR: Unable to find one of the Visual C++ Redistributable Packages. This can cause a wide range of issues on the server.`r`n`t`tPlease install the missing package as soon as possible. Latest C++ Redistributable please visit: https://aka.ms/HC-LatestVC"
             DisplayWriteType       = "Red"
