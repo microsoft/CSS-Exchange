@@ -1,10 +1,12 @@
 !scriptblock
 adfs
 Adsi
+advapi
 amsi
 anob
 Antispam
 asmx
+aspnet
 Authenticode
 authsspi
 autodiscover
@@ -22,7 +24,9 @@ contoso
 CTMM
 Datacenter
 dcom
+decryptor
 DMARC
+dpapi
 Dsamain
 DTLS
 dumptidset
@@ -34,6 +38,7 @@ EICAR
 eicar
 Emotet
 emsmdb
+encryptor
 Entra
 EOMT
 epmap
@@ -55,12 +60,14 @@ GCDO
 github
 globalsequence
 Hashtable
+healthcheck
 HHMM
 HKCR
 HKCU
 HKEY
 HKLM
 HMAC
+hmacsha
 HMAEAS
 Hmmss
 hostcontrollerservice
@@ -70,6 +77,7 @@ hsts
 httperr
 iana
 ietf
+iisreset
 imap
 inetsrv
 Infoworker
@@ -124,6 +132,7 @@ notmatch
 nspi
 NTFS
 ntlm
+NTSTATUS
 NUMA
 nupkg
 odata
@@ -162,6 +171,7 @@ SPDLT
 STMP
 subfolders
 syncall
+systemprofile
 tcpip
 TDSDSA
 Truncater
