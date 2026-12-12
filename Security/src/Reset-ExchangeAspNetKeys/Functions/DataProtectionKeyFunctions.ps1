@@ -54,6 +54,60 @@ function Get-DataProtectionUnexpectedFile {
         Where-Object { -not (Test-DataProtectionKeyFileName -Name $_.Name) }
 }
 
+# Authenticated encryptor descriptor types and XML decryptor types of ASP.NET Core Data Protection.
+$Script:DataProtectionDeserializerType = @(
+    "Microsoft.AspNetCore.DataProtection.AuthenticatedEncryption.ConfigurationModel.AuthenticatedEncryptorDescriptorDeserializer",
+    "Microsoft.AspNetCore.DataProtection.AuthenticatedEncryption.ConfigurationModel.CngCbcAuthenticatedEncryptorDescriptorDeserializer",
+    "Microsoft.AspNetCore.DataProtection.AuthenticatedEncryption.ConfigurationModel.CngGcmAuthenticatedEncryptorDescriptorDeserializer",
+    "Microsoft.AspNetCore.DataProtection.AuthenticatedEncryption.ConfigurationModel.ManagedAuthenticatedEncryptorDescriptorDeserializer"
+)
+$Script:DataProtectionDecryptorType = @(
+    "Microsoft.AspNetCore.DataProtection.XmlEncryption.DpapiXmlDecryptor",
+    "Microsoft.AspNetCore.DataProtection.XmlEncryption.DpapiNGXmlDecryptor",
+    "Microsoft.AspNetCore.DataProtection.XmlEncryption.EncryptedXmlDecryptor"
+)
+
+<#
+.DESCRIPTION
+    Returns $true if the key descriptor contains a secret that Data Protection can use: an encryptedSecret with a known
+    decryptor type, or a masterKey, with a non-empty Base64 value.
+#>
+function Test-DataProtectionKeySecret {
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [System.Xml.XmlNode]$Descriptor
+    )
+
+    if ($null -eq $Descriptor) {
+        return $false
+    }
+
+    $secret = $Descriptor.SelectSingleNode("descriptor/*[local-name()='encryptedSecret' or local-name()='masterKey']")
+    if ($null -eq $secret) {
+        return $false
+    }
+
+    if ($secret.LocalName -eq "encryptedSecret" -and
+        $Script:DataProtectionDecryptorType -notcontains $secret.GetAttribute("decryptorType").Split(",")[0].Trim()) {
+        return $false
+    }
+
+    foreach ($value in @($secret.SelectNodes(".//*[local-name()='value']"))) {
+        $text = $value.InnerText.Trim()
+        if ($text.Length -gt 0) {
+            try {
+                if ([Convert]::FromBase64String($text).Length -gt 0) {
+                    return $true
+                }
+            } catch {
+                Write-Verbose "A Data Protection key secret is not valid Base64."
+            }
+        }
+    }
+
+    return $false
+}
 <#
 .DESCRIPTION
     Reads a Data Protection XML file. Type is key, revocation, unreadable or other. For a key, Usable is $true only for
@@ -143,9 +197,9 @@ function Get-DataProtectionKeyRecord {
     $record.Created = $dates["creationDate"]
     $record.Expiration = $dates["expirationDate"].UtcDateTime
     $descriptor = $root.SelectSingleNode("descriptor")
-    $hasSecret = ($null -ne $descriptor) -and ($null -ne $descriptor.SelectSingleNode("descriptor/*[local-name()='encryptedSecret' or local-name()='masterKey']"))
-    if ($root.GetAttribute("version") -ne "1" -or -not $hasSecret -or
-        -not $descriptor.GetAttribute("deserializerType").StartsWith("Microsoft.AspNetCore.DataProtection.", [System.StringComparison]::Ordinal)) {
+    $deserializer = if ($null -ne $descriptor) { $descriptor.GetAttribute("deserializerType").Split(",")[0].Trim() } else { "" }
+    if ($root.GetAttribute("version") -ne "1" -or $Script:DataProtectionDeserializerType -notcontains $deserializer -or
+        -not (Test-DataProtectionKeySecret -Descriptor $descriptor)) {
         $record.Reason = "incomplete key record"
     } elseif ($dates["expirationDate"] -le [DateTimeOffset]::UtcNow -or $dates["activationDate"] -gt $dates["expirationDate"]) {
         $record.Reason = "expired"

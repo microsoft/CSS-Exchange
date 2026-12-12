@@ -37,10 +37,11 @@ A new Data Protection key is created the first time an application on the server
 - Run the script on each Exchange Mailbox server, one server at a time, in 64-bit Windows PowerShell as Administrator. The Exchange Management Shell is not required.
 - Take the server out of client traffic before you run the script. All Exchange web protocols are unavailable while IIS is stopped. Users may need to sign in again to Outlook on the web and the Exchange admin center.
 - The script asks for confirmation before it changes anything. For an unattended run, add `-Confirm:$false`.
-- If the script updates itself to a newer version, it stops after the update with exit code 3 without changing anything. Run it again.
+- If the script updates itself to a newer version, it stops after the update with exit code 3 without changing anything. Run it again. Only a signed release replaces the script; `-Check` never updates it.
+- On servers without internet access the version check fails and the script continues. Add `-SkipVersionCheck` to skip it.
 - If you run the script with a different `-BackupPath` or `-StatePath` that already exists, that folder must be accessible only to SYSTEM and Administrators. `-Check` ignores the record of the last reset, and fails, if others can change it.
 - If a run is interrupted while IIS is stopped, start IIS (`iisreset /start`) and the Managed Availability services (`Start-Service MSExchangeHM, MSExchangeHMRecovery`). `-Check` warns if Managed Availability is not running.
-- The script writes a debug log to the current folder, also with `-WhatIf` and `-Check`. The log contains the configuration and key fingerprints, not the keys, and only SYSTEM and Administrators can read it.
+- The script writes a debug log to the current folder, also with `-WhatIf` and `-Check`. The log contains the configuration, key fingerprints and key ids, not the keys. Access is restricted to SYSTEM and Administrators right after the log is created (its first line, a start time, is written before that); if the script is not run as administrator, this may fail.
 
 ## How To Run
 
@@ -73,9 +74,10 @@ Restore the old keys from a backup (they become valid again; use this only to ro
 | Code | Meaning |
 |---|---|
 | 0 | Done and verified, or `-Check` found nothing to report. |
-| 1 | Failed. The output names the reason. |
+| 1 | Failed, or the run was interrupted after keys or `web.config` files may have been changed. `-Check` also returns 1 when the last reset did not complete successfully. The output names the reason. |
 | 2 | Done, but a new key has not been created yet. Confirm later with `-Check`. |
-| 3 | Stopped before any change (including a declined confirmation or a script update), or `-Check` found explicit keys, a shared key folder or unexpected files in it. |
+| 3 | Stopped before any change (including a declined confirmation or a script update), or `-Check` found something that would stop a reset of the recorded scope (explicit keys, a shared key folder or unexpected files in it). Without a recorded reset these are only reported as warnings. |
+| 4 | `-Check` found no record of a reset on this server, so nothing was verified. |
 
 ## Parameters
 
@@ -83,10 +85,10 @@ Parameter | Description
 ----------|------------
 Scope | Which keys to replace: `All` (default), `MachineKey` or `DataProtection`.
 BackupOldKeys | Saves the old keys so that `-RestoreFromBackup` can bring them back. Off by default. Delete the backup folder once you no longer need it.
-ResetExplicitKeys | Sets explicit `validationKey`/`decryptionKey` values in the `web.config` files of the Exchange sites back to `AutoGenerate,IsolateApps`.
+ResetExplicitKeys | Sets explicit `validationKey`/`decryptionKey` values in the `web.config` files of Exchange applications back to `AutoGenerate,IsolateApps`. A copy of every changed `web.config` is always saved in a new folder under `-BackupPath`; old keys are saved there only with `-BackupOldKeys`. `-RestoreFromBackup` does not undo this change; copy the saved files back if needed.
 BackupPath | Parent folder for backups. Default: `<SystemDrive>\ExchangeAspNetKeys\Backup`.
 StatePath | Folder for the record of the last reset, used by `-Check`. Default: `<SystemDrive>\ExchangeAspNetKeys\State`.
-Check | Reports how the keys are stored and whether the last reset completed. Makes no changes.
+Check | Reports how the keys are stored and whether the last reset completed. Makes no changes and never updates the script; a newer version is only reported.
 RestoreFromBackup | Backup folder created with `-BackupOldKeys`. Restores the old keys and restarts IIS. The folder and its files must be accessible only to SYSTEM and Administrators.
 ScriptUpdateOnly | Only updates the script without performing any other actions.
 SkipVersionCheck | Skips the automatic version check and script update.

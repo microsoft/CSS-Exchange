@@ -170,6 +170,12 @@ function Resume-ManagedAvailability {
                 continue
             }
 
+            # A service that did not finish stopping cannot be started yet.
+            if ($service.Status -eq "StopPending") {
+                $service.WaitForStatus("Stopped", [TimeSpan]::FromSeconds($TimeoutSeconds))
+                $service.Refresh()
+            }
+
             if ($service.Status -ne "StartPending") {
                 $service.Start()
             }

@@ -27,8 +27,9 @@
     No keys are written to web.config. Run the script on every Exchange Mailbox server, one server at a time,
     with the server taken out of client traffic. Users may need to sign in again.
 
-    Exit codes: 0 = done and verified, 1 = failed, 2 = done but a new key is not created yet (confirm later
-    with -Check), 3 = stopped before any change (also after a script update).
+    Exit codes: 0 = done and verified, 1 = failed (also when a run is interrupted after a change), 2 = done but a
+    new key is not created yet (confirm later with -Check), 3 = stopped before any change (also after a script
+    update), 4 = -Check found no record of a reset on this server.
 .PARAMETER Scope
     Which keys to replace: All (default), MachineKey (the machine-wide auto-generated key) or DataProtection
     (the ASP.NET Data Protection key files).
@@ -36,14 +37,16 @@
     Saves the old keys so that -RestoreFromBackup can bring them back. The machine-wide key is protected with
     DPAPI (machine scope). Off by default. Delete the backup folder once you no longer need it.
 .PARAMETER ResetExplicitKeys
-    Sets explicit validationKey/decryptionKey values in the web.config files of the Exchange sites back to
-    AutoGenerate,IsolateApps, so that those applications also use the new machine-wide key.
+    Sets explicit validationKey/decryptionKey values in the web.config files of Exchange applications back to
+    AutoGenerate,IsolateApps, so that those applications also use the new machine-wide key. A copy of every changed
+    web.config is always saved in a new folder under -BackupPath. -RestoreFromBackup does not undo this change.
 .PARAMETER BackupPath
     Parent folder for backups. Default: <SystemDrive>\ExchangeAspNetKeys\Backup
 .PARAMETER StatePath
     Folder for the record of the last reset, used by -Check. Default: <SystemDrive>\ExchangeAspNetKeys\State
 .PARAMETER Check
-    Reports how the keys are stored and whether the last reset completed. Makes no changes.
+    Reports how the keys are stored and whether the last reset completed. Makes no changes and never updates the
+    script (a newer version is only reported). Exit code 4 means that no reset is recorded on this server.
 .PARAMETER RestoreFromBackup
     Backup folder created with -BackupOldKeys. Restores the old keys and restarts IIS. The old keys become
     valid again; use this only to roll back. web.config files changed by -ResetExplicitKeys are not restored;
@@ -104,6 +107,13 @@ begin {
     . $PSScriptRoot\..\..\..\Shared\GenericScriptStartLogging.ps1
     . $PSScriptRoot\..\..\..\Shared\ScriptUpdateFunctions\Test-ScriptVersion.ps1
 
+    # The debug log lists the configuration and key fingerprints (no key material); only SYSTEM and Administrators may read it.
+    try {
+        Protect-RestrictedFile -Path $Script:DebugLogger.FullPath
+    } catch {
+        Write-Verbose "Could not restrict access to the debug log yet: $($_.Exception.GetType().Name)"
+    }
+
     $BuildVersion = ""
     Write-Host ("$($script:MyInvocation.MyCommand.Name) script version $($BuildVersion)") -ForegroundColor Green
 
@@ -116,8 +126,9 @@ begin {
         }
     }
 
+    # -Check only reports a newer version; it never replaces the script.
     if ((-not $SkipVersionCheck) -and
-        (Test-ScriptVersion -AutoUpdate -Confirm:$false)) {
+        (Test-ScriptVersion -AutoUpdate:($PSCmdlet.ParameterSetName -ne "Check") -Confirm:$false)) {
         Write-Host "The script was updated. Nothing was changed. Run it again." -ForegroundColor Yellow
         exit 3
     }
@@ -146,6 +157,9 @@ begin {
 } end {
     # 3 = stopped before any change. Show-Disclaimer exits directly when the confirmation is declined.
     $exitCode = 3
+    # Set by the reset and restore functions just before the first change; an interrupted run is then a failure, not 3.
+    $Script:AspNetKeyChangeStarted = $false
+    $completed = $false
     # Only one key reset at a time on this server.
     $mutex = New-Object System.Threading.Mutex($false, "Global\ExchangeAspNetKeyReset")
     $haveMutex = $false
@@ -205,11 +219,18 @@ begin {
                 $exitCode = Invoke-AspNetKeyReset @params
             }
         }
+
+        $completed = $true
     } catch {
         Write-Host (Get-ErrorMessageText -ErrorRecord $_) -ForegroundColor Red
         Write-Verbose $_.ScriptStackTrace
         $exitCode = 1
     } finally {
+        if (-not $completed -and $Script:AspNetKeyChangeStarted -and $exitCode -ne 1) {
+            Write-Host "The run was interrupted after keys or web.config files may have been changed. Make sure IIS and Managed Availability are running, then run the reset (or restore) again." -ForegroundColor Red
+            $exitCode = 1
+        }
+
         if ($haveMutex) {
             $mutex.ReleaseMutex()
         }

@@ -13,7 +13,8 @@ $Script:StateFileName = "ExchangeAspNetKeys-LastReset.json"
 
 <#
 .DESCRIPTION
-    Combines exit codes: 1 (failed) wins over 3 (stopped, nothing changed), 3 over 2 (pending), 2 over 0.
+    Combines exit codes: 1 (failed) wins over 3 (stopped, nothing changed), 3 over 2 (pending), 2 over 4 (-Check: no
+    reset recorded), 4 over 0.
 #>
 function Get-CombinedExitCode {
     [CmdletBinding()]
@@ -22,7 +23,7 @@ function Get-CombinedExitCode {
         [int[]]$ExitCode
     )
 
-    foreach ($code in 1, 3, 2) {
+    foreach ($code in 1, 3, 2, 4) {
         if ($ExitCode -contains $code) {
             return $code
         }
@@ -41,16 +42,69 @@ function Save-AspNetKeyJson {
         [object]$InputObject
     )
 
-    # A new file in the restricted folder inherits its permissions; an existing file is replaced, not rewritten.
+    # Written to a new file in the same restricted folder, then swapped in one step, so that the previous content stays
+    # readable until the new content is complete.
     $temporary = "$Path.new"
     $InputObject | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $temporary -Encoding UTF8 -WhatIf:$false
     if (Test-Path -LiteralPath $Path) {
-        Remove-Item -LiteralPath $Path -Force -WhatIf:$false
+        [System.IO.File]::Replace($temporary, $Path, [NullString]::Value)
+        if (-not (Test-RestrictedAccess -Path $Path -AllowInherited)) {
+            Protect-RestrictedFile -Path $Path
+        }
+    } else {
+        Move-Item -LiteralPath $temporary -Destination $Path -WhatIf:$false
     }
-
-    Move-Item -LiteralPath $temporary -Destination $Path -WhatIf:$false
 }
 
+<#
+.DESCRIPTION
+    Returns $true if a record of a reset has the fields that -Check needs for its scope.
+#>
+function Test-AspNetKeyResetRecord {
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [object]$Record
+    )
+
+    if ($null -eq $Record) {
+        return $false
+    }
+
+    $names = @($Record.PSObject.Properties | ForEach-Object { $_.Name })
+    $date = [DateTime]::MinValue
+    if ([string]$Record.Scope -notin "All", "MachineKey", "DataProtection" -or
+        -not [DateTime]::TryParse([string]$Record.ResetUtc, [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::RoundtripKind, [ref]$date)) {
+        return $false
+    }
+
+    if ($names -contains "InProgress" -and $null -ne $Record.InProgress -and $Record.InProgress -isnot [bool]) {
+        return $false
+    }
+
+    if ($Record.Scope -in "All", "MachineKey") {
+        # Written by Get-AspNetLsaKeyFingerprint, or null if there was no key before the reset.
+        if ($names -notcontains "OldFingerprint" -or
+            ($null -ne $Record.OldFingerprint -and [string]$Record.OldFingerprint -notmatch '^[0-9A-F]{16} \(\d+ bytes\)$')) {
+            return $false
+        }
+    }
+
+    if ($Record.Scope -in "All", "DataProtection") {
+        if ($names -notcontains "OldDataProtectionKeyIds") {
+            return $false
+        }
+
+        $id = [guid]::Empty
+        foreach ($value in @($Record.OldDataProtectionKeyIds | Where-Object { $null -ne $_ })) {
+            if (-not [guid]::TryParse([string]$value, [ref]$id)) {
+                return $false
+            }
+        }
+    }
+
+    return $true
+}
 function Wait-AspNetLsaKey {
     [CmdletBinding()]
     param(
@@ -95,13 +149,39 @@ function Invoke-AspNetKeyCheck {
         $codes.Add(1)
     }
 
+    $recordedScope = $null
+    $state = $null
     $stateFile = Join-Path $StatePath $Script:StateFileName
     if ((Test-Path -LiteralPath $stateFile) -and
         -not ((Test-RestrictedAccess -Path $StatePath) -and (Test-RestrictedAccess -Path $stateFile -AllowInherited))) {
         Write-Host "The record of the last reset '$stateFile' can be changed by accounts other than SYSTEM and Administrators. It was not used." -ForegroundColor Red
         $codes.Add(1)
     } elseif (Test-Path -LiteralPath $stateFile) {
-        $state = Get-Content -LiteralPath $stateFile -Raw | ConvertFrom-Json
+        $state = $null
+        try {
+            $state = Get-Content -LiteralPath $stateFile -Raw | ConvertFrom-Json
+        } catch {
+            Write-Verbose "The record of the last reset could not be read: $(Get-SafeErrorText $_)"
+        }
+
+        if (-not (Test-AspNetKeyResetRecord -Record $state)) {
+            Write-Host "The record of the last reset '$stateFile' is not valid. Nothing was verified." -ForegroundColor Red
+            $codes.Add(1)
+            $state = $null
+        } elseif ($state.InProgress -eq $true) {
+            Write-Host "The last reset (started $($state.ResetUtc) UTC, scope $($state.Scope)) did not complete successfully. Run the reset again." -ForegroundColor Red
+            $codes.Add(1)
+            $recordedScope = [string]$state.Scope
+            $state = $null
+        } else {
+            $recordedScope = [string]$state.Scope
+        }
+    } else {
+        Write-Warning "No reset is recorded on this server ('$stateFile' does not exist). Nothing was verified."
+        $codes.Add(4)
+    }
+
+    if ($null -ne $state) {
         if ($state.Scope -in "All", "MachineKey") {
             if ($null -eq $current) {
                 Write-Warning "Last reset $($state.ResetUtc) UTC: the new machine-wide key has not been created yet (pending)."
@@ -123,7 +203,7 @@ function Invoke-AspNetKeyCheck {
                 Write-Host "Last reset $($state.ResetUtc) UTC: an OLD Data Protection key is present again (key id $(($keyState.Old | ForEach-Object { $_.Id }) -join ', '))." -ForegroundColor Red
                 $codes.Add(1)
             } elseif ($keyState.New.Count -gt 0) {
-                Write-Host "Last reset $($state.ResetUtc) UTC: a new, usable Data Protection key record was created (key id $(($keyState.New | ForEach-Object { $_.Id }) -join ', '))." -ForegroundColor Green
+                Write-Host "Last reset $($state.ResetUtc) UTC: a new, complete Data Protection key record was created (key id $(($keyState.New | ForEach-Object { $_.Id }) -join ', ')); its structure was checked, decryption is not tested." -ForegroundColor Green
             } else {
                 Write-Warning "Last reset $($state.ResetUtc) UTC: no new Data Protection key yet (pending). It is created the first time an application on this server needs one."
                 $codes.Add(2)
@@ -131,9 +211,19 @@ function Invoke-AspNetKeyCheck {
         }
     }
 
-    if (@(Get-DataProtectionUnexpectedFile).Count -gt 0 -or
-        @($Inventory | Where-Object { $_.Category -in "Explicit", "OtherDataProtection" }).Count -gt 0) {
-        $codes.Add(3)
+    # Conditions that would stop a reset count only for the scope of the recorded reset. Without a record they are only
+    # reported as warnings above.
+    if ($recordedScope -in "All", "MachineKey") {
+        if (@($Inventory | Where-Object { $_.Category -eq "Explicit" }).Count -gt 0) {
+            $codes.Add(3)
+        }
+    }
+
+    if ($recordedScope -in "All", "DataProtection") {
+        if (@(Get-DataProtectionUnexpectedFile).Count -gt 0 -or
+            @($Inventory | Where-Object { $_.Category -eq "OtherDataProtection" }).Count -gt 0) {
+            $codes.Add(3)
+        }
     }
 
     Write-Host "Check mode: no changes made."
@@ -181,13 +271,14 @@ function Invoke-AspNetKeyReset {
         return 3
     }
 
-    $folderIssue = @(foreach ($folder in @($StatePath) + @(if ($BackupOldKeys) { $BackupPath })) { Get-UntrustedFolderMessage -Path $folder })
+    $explicit = @($Inventory | Where-Object { $_.Category -eq "Explicit" })
+    $copyWebConfig = $includeMachineKey -and $explicit.Count -gt 0 -and $ResetExplicitKeys
+    $folderIssue = @(foreach ($folder in @($StatePath) + @(if ($BackupOldKeys -or $copyWebConfig) { $BackupPath })) { Get-UntrustedFolderMessage -Path $folder })
     if ($folderIssue.Count -gt 0) {
         Write-Host (($folderIssue -join " ") + " Nothing was changed.") -ForegroundColor Red
         return 3
     }
 
-    $explicit = @($Inventory | Where-Object { $_.Category -eq "Explicit" })
     if ($includeMachineKey -and $explicit.Count -gt 0 -and -not $ResetExplicitKeys) {
         Write-Host ("{0} application(s) have explicit keys in web.config and would keep them: {1}. Run again with -ResetExplicitKeys. Nothing was changed." -f $explicit.Count, (($explicit | ForEach-Object { "$($_.Site)$($_.Application)" }) -join ", ")) -ForegroundColor Red
         return 3
@@ -265,12 +356,46 @@ function Invoke-AspNetKeyReset {
         Save-AspNetKeyJson -Path (Join-Path $backupDirectory "manifest.json") -InputObject $manifest
     }
 
+    # Recorded before the first change, so that -Check reports an interrupted or failed reset instead of the previous one.
+    $oldDataProtectionKeyIds = @()
+    if ($includeDataProtection) {
+        $oldDataProtectionKeyIds = @(Get-DataProtectionKeyFile | ForEach-Object { (Get-DataProtectionKeyRecord -File $_).Id } | Where-Object { $null -ne $_ })
+    }
+
+    Initialize-RestrictedDirectory -Path $StatePath
+    Save-AspNetKeyJson -Path (Join-Path $StatePath $Script:StateFileName) -InputObject ([PSCustomObject]@{
+            ResetUtc                = (Get-Date).ToUniversalTime().ToString("o")
+            Scope                   = $Scope
+            InProgress              = $true
+            OldFingerprint          = $before
+            NewFingerprint          = $null
+            OldDataProtectionKeyIds = $oldDataProtectionKeyIds
+        })
+
     if ($includeMachineKey -and $explicit.Count -gt 0) {
-        $copies = @(Invoke-ExplicitMachineKeyReset -Application $explicit -BackupDirectory $backupDirectory)
-        if ($null -ne $manifest) {
-            $manifest.WebConfigFiles = $copies
-            Save-AspNetKeyJson -Path (Join-Path $backupDirectory "manifest.json") -InputObject $manifest
+        # A copy of every web.config is kept, also without -BackupOldKeys. -RestoreFromBackup does not undo this change.
+        if ($null -eq $backupDirectory) {
+            Initialize-RestrictedDirectory -Path $BackupPath
+            $backupDirectory = Join-Path $BackupPath ("ExchangeAspNetKeys-{0}-{1}" -f $env:COMPUTERNAME, (Get-Date -Format "yyyyMMdd-HHmmss"))
+            Add-RestrictedDirectory -Path $backupDirectory
+            $manifest = [ordered]@{
+                FormatVersion       = 1
+                ScriptVersion       = $ScriptVersion
+                ComputerName        = $env:COMPUTERNAME
+                CreatedUtc          = (Get-Date).ToUniversalTime().ToString("o")
+                ExchangeBuild       = $ExchangeBuild
+                Scope               = $Scope
+                MachineKey          = $null
+                DataProtectionFiles = @()
+                WebConfigFiles      = @()
+            }
         }
+
+        $Script:AspNetKeyChangeStarted = $true
+        $copies = @(Invoke-ExplicitMachineKeyReset -Application $explicit -BackupDirectory $backupDirectory)
+        $manifest.WebConfigFiles = $copies
+        Save-AspNetKeyJson -Path (Join-Path $backupDirectory "manifest.json") -InputObject $manifest
+        Write-Host "Copies of the changed web.config files: '$backupDirectory'. -RestoreFromBackup does not put them back." -ForegroundColor Yellow
 
         $Inventory = @(Get-AspNetKeyInventory)
         if (@($Inventory | Where-Object { $_.Category -eq "Explicit" }).Count -gt 0) {
@@ -283,6 +408,7 @@ function Invoke-AspNetKeyReset {
 
     $Script:KeyResetChangedAt = $null
     $Script:KeyResetOldDataProtectionKeys = @()
+    $Script:AspNetKeyChangeStarted = $true
     try {
         Invoke-WithIisStopped -ScriptBlock {
             if ($includeMachineKey) {
@@ -292,8 +418,8 @@ function Invoke-AspNetKeyReset {
 
             if ($includeDataProtection) {
                 $files = @(Get-DataProtectionKeyFile)
-                $Script:KeyResetOldDataProtectionKeys = @($files | ForEach-Object { (Get-DataProtectionKeyRecord -File $_).Id } | Where-Object { $null -ne $_ })
-                if ($null -ne $backupDirectory -and $files.Count -gt 0) {
+                $Script:KeyResetOldDataProtectionKeys = @(@($oldDataProtectionKeyIds) + @($files | ForEach-Object { (Get-DataProtectionKeyRecord -File $_).Id } | Where-Object { $null -ne $_ }) | Sort-Object -Unique)
+                if ($BackupOldKeys -and $files.Count -gt 0) {
                     $dataProtectionBackup = Join-Path $backupDirectory "DataProtection-Keys"
                     New-Item -Path $dataProtectionBackup -ItemType Directory -WhatIf:$false | Out-Null
                     $entries = foreach ($file in $files) {
@@ -352,19 +478,10 @@ function Invoke-AspNetKeyReset {
                 Write-Host "The machine-wide key changed again after the application pool recycle ($after -> $stable)." -ForegroundColor Red
                 $codes.Add(1)
             } else {
-                Write-Host "New machine-wide key created and stable after an application pool recycle. Fingerprint: $after (old: $before)." -ForegroundColor Green
+                Write-Host "New machine-wide key created and stable after an application pool recycle. Fingerprint: $after (old: $(if ($null -ne $before) { $before } else { "none" }))." -ForegroundColor Green
             }
         }
     }
-
-    Initialize-RestrictedDirectory -Path $StatePath
-    Save-AspNetKeyJson -Path (Join-Path $StatePath $Script:StateFileName) -InputObject ([PSCustomObject]@{
-            ResetUtc                = $Script:KeyResetChangedAt.ToUniversalTime().ToString("o")
-            Scope                   = $Scope
-            OldFingerprint          = $before
-            NewFingerprint          = $after
-            OldDataProtectionKeyIds = $Script:KeyResetOldDataProtectionKeys
-        })
 
     if ($includeDataProtection) {
         $keyState = Get-DataProtectionKeyResetState -OldId $Script:KeyResetOldDataProtectionKeys
@@ -375,12 +492,22 @@ function Invoke-AspNetKeyReset {
             Write-Host "An OLD Data Protection key is present again (key id $(($keyState.Old | ForEach-Object { $_.Id }) -join ', '))." -ForegroundColor Red
             $codes.Add(1)
         } elseif ($keyState.New.Count -gt 0) {
-            Write-Host "New, usable Data Protection key record created (key id $(($keyState.New | ForEach-Object { $_.Id }) -join ', '))." -ForegroundColor Green
+            Write-Host "New, complete Data Protection key record created (key id $(($keyState.New | ForEach-Object { $_.Id }) -join ', ')); its structure was checked, decryption is not tested." -ForegroundColor Green
         } else {
             Write-Warning "Old Data Protection keys deleted. A new key is created the first time an application on this server needs one (for example a sign-in to the Exchange admin center). Run this script with -Check later to confirm."
             $codes.Add(2)
         }
     }
+
+    # The record is marked complete only if every check passed or is pending; after a failure -Check keeps reporting it.
+    Save-AspNetKeyJson -Path (Join-Path $StatePath $Script:StateFileName) -InputObject ([PSCustomObject]@{
+            ResetUtc                = $Script:KeyResetChangedAt.ToUniversalTime().ToString("o")
+            Scope                   = $Scope
+            InProgress              = ($codes -contains 1)
+            OldFingerprint          = $before
+            NewFingerprint          = $after
+            OldDataProtectionKeyIds = $Script:KeyResetOldDataProtectionKeys
+        })
 
     if ($null -ne $backupDirectory) {
         Write-Warning "The backup folder '$backupDirectory' contains the OLD keys. After you confirm Exchange works, delete it."
@@ -471,6 +598,7 @@ function Invoke-AspNetKeyRestore {
     }
 
     $Script:KeyRestoreChangedAt = $null
+    $Script:AspNetKeyChangeStarted = $true
     try {
         Invoke-WithIisStopped -ScriptBlock {
             if ($null -ne $machineKey) {

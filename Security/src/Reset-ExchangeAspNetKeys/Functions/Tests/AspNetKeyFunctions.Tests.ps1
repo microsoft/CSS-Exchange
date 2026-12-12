@@ -85,6 +85,8 @@ Describe "Get-CombinedExitCode" {
         Get-CombinedExitCode -ExitCode @(0, 2) | Should -Be 2
         Get-CombinedExitCode -ExitCode @(2, 3) | Should -Be 3
         Get-CombinedExitCode -ExitCode @(3, 1, 2) | Should -Be 1
+        Get-CombinedExitCode -ExitCode @(4, 2) | Should -Be 2
+        Get-CombinedExitCode -ExitCode @(0, 4) | Should -Be 4
     }
 }
 
@@ -171,6 +173,18 @@ Describe "Get-DataProtectionKeyRecord" {
         Set-Content -Path $noSecret -Value (Get-TestKeyXml -Id "77777777-7777-7777-7777-777777777777" -NoSecret)
         (Get-DataProtectionKeyRecord -File (Get-Item $noSecret)).Usable | Should -BeFalse
 
+        $fakeType = Join-Path $TestDrive "key-fake-type.xml"
+        Set-Content -Path $fakeType -Value (Get-TestKeyXml -Id "88888888-8888-8888-8888-888888888888" -Deserializer "Microsoft.AspNetCore.DataProtection.Contoso.Deserializer, Microsoft.AspNetCore.DataProtection")
+        (Get-DataProtectionKeyRecord -File (Get-Item $fakeType)).Usable | Should -BeFalse
+
+        $emptySecret = Join-Path $TestDrive "key-empty-secret.xml"
+        Set-Content -Path $emptySecret -Value ((Get-TestKeyXml -Id "99999999-9999-9999-9999-999999999999").Replace("<value>AAAA</value>", "<value></value>"))
+        (Get-DataProtectionKeyRecord -File (Get-Item $emptySecret)).Usable | Should -BeFalse
+
+        $otherDecryptor = Join-Path $TestDrive "key-other-decryptor.xml"
+        Set-Content -Path $otherDecryptor -Value ((Get-TestKeyXml -Id "aaaaaaaa-9999-9999-9999-999999999999").Replace("XmlEncryption.DpapiXmlDecryptor", "XmlEncryption.ContosoDecryptor"))
+        (Get-DataProtectionKeyRecord -File (Get-Item $otherDecryptor)).Usable | Should -BeFalse
+
         $expired = Join-Path $TestDrive "key-expired.xml"
         Set-Content -Path $expired -Value (Get-TestKeyXml -Id "66666666-6666-6666-6666-666666666666" -Expiration "2020-01-01T00:00:00Z")
         (Get-DataProtectionKeyRecord -File (Get-Item $expired)).Reason | Should -Be "expired"
@@ -191,7 +205,7 @@ Describe "Get-DataProtectionKeyRecord" {
 
 Describe "Data Protection key folder" {
     BeforeAll {
-        $Script:validKey = '<key id="{0}" version="1"><creationDate>{1}</creationDate><activationDate>{1}</activationDate><expirationDate>2099-01-01T00:00:00Z</expirationDate><descriptor deserializerType="Microsoft.AspNetCore.DataProtection.AuthenticatedEncryption.ConfigurationModel.AuthenticatedEncryptorDescriptorDeserializer, Microsoft.AspNetCore.DataProtection"><descriptor><encryption algorithm="AES_256_CBC" /><validation algorithm="HMACSHA256" /><encryptedSecret decryptorType="Microsoft.AspNetCore.DataProtection.XmlEncryption.DpapiXmlDecryptor, Microsoft.AspNetCore.DataProtection" /></descriptor></descriptor></key>'
+        $Script:validKey = '<key id="{0}" version="1"><creationDate>{1}</creationDate><activationDate>{1}</activationDate><expirationDate>2099-01-01T00:00:00Z</expirationDate><descriptor deserializerType="Microsoft.AspNetCore.DataProtection.AuthenticatedEncryption.ConfigurationModel.AuthenticatedEncryptorDescriptorDeserializer, Microsoft.AspNetCore.DataProtection"><descriptor><encryption algorithm="AES_256_CBC" /><validation algorithm="HMACSHA256" /><encryptedSecret decryptorType="Microsoft.AspNetCore.DataProtection.XmlEncryption.DpapiXmlDecryptor, Microsoft.AspNetCore.DataProtection"><encryptedKey><value>AAAA</value></encryptedKey></encryptedSecret></descriptor></descriptor></key>'
         $Script:oldId = "11111111-1111-1111-1111-111111111111"
         $Script:newId = "33333333-3333-3333-3333-333333333333"
     }
@@ -314,20 +328,92 @@ Describe "Invoke-WithIisStopped" {
 }
 
 Describe "Invoke-AspNetKeyCheck" {
-    It "Does not use a record of the last reset that others can change" {
-        Mock Get-AspNetLsaKeyFingerprint { "0000000000000000 (1024 bytes)" }
+    BeforeEach {
+        Mock Get-AspNetLsaKeyFingerprint { "1111111111111111 (1024 bytes)" }
         Mock Write-DataProtectionKeyFileInformation { }
         Mock Write-ManagedAvailabilityState { }
         Mock Test-DataProtectionRegistryKeyStore { $false }
         Mock Get-DataProtectionUnexpectedFile { }
-        Mock Test-RestrictedAccess { $false }
+        Mock Test-RestrictedAccess { $true }
         Mock Write-Host { }
+        Mock Write-Warning { }
+        $Script:checkState = Join-Path $TestDrive ("state-" + [guid]::NewGuid())
+        New-Item -Path $Script:checkState -ItemType Directory | Out-Null
+        $Script:explicitInventory = @([PSCustomObject]@{ Category = "Explicit" }, [PSCustomObject]@{ Category = "MachineKeyLsa" })
+    }
+
+    It "Does not use a record of the last reset that others can change" {
+        Mock Test-RestrictedAccess { $false }
         Mock Get-Content { throw "the state file must not be read" }
-        Set-Content -Path (Join-Path $TestDrive $Script:StateFileName) -Value "{}"
-        Invoke-AspNetKeyCheck -Inventory @([PSCustomObject]@{ Category = "MachineKeyLsa" }) -StatePath $TestDrive | Should -Be 1
+        Set-Content -Path (Join-Path $Script:checkState $Script:StateFileName) -Value "{}"
+        Invoke-AspNetKeyCheck -Inventory @([PSCustomObject]@{ Category = "MachineKeyLsa" }) -StatePath $Script:checkState | Should -Be 1
+    }
+
+    It "Returns 4 when no reset is recorded, also with explicit keys" {
+        Invoke-AspNetKeyCheck -Inventory @([PSCustomObject]@{ Category = "MachineKeyLsa" }) -StatePath $Script:checkState | Should -Be 4
+        Invoke-AspNetKeyCheck -Inventory $Script:explicitInventory -StatePath $Script:checkState | Should -Be 4
+    }
+
+    It "Returns 1 for a record with an unknown scope or without its baseline" {
+        Set-Content -Path (Join-Path $Script:checkState $Script:StateFileName) -Value '{ "Scope": "Contoso", "ResetUtc": "2026-12-12T00:00:00Z" }'
+        Invoke-AspNetKeyCheck -Inventory @([PSCustomObject]@{ Category = "MachineKeyLsa" }) -StatePath $Script:checkState | Should -Be 1
+        Set-Content -Path (Join-Path $Script:checkState $Script:StateFileName) -Value '{ "Scope": "MachineKey", "ResetUtc": "2026-12-12T00:00:00Z" }'
+        Invoke-AspNetKeyCheck -Inventory @([PSCustomObject]@{ Category = "MachineKeyLsa" }) -StatePath $Script:checkState | Should -Be 1
+    }
+
+    It "Returns 1 when the last reset did not complete" {
+        Set-Content -Path (Join-Path $Script:checkState $Script:StateFileName) -Value '{ "Scope": "MachineKey", "ResetUtc": "2026-12-12T00:00:00Z", "InProgress": true, "OldFingerprint": "0000000000000000 (1024 bytes)" }'
+        Invoke-AspNetKeyCheck -Inventory @([PSCustomObject]@{ Category = "MachineKeyLsa" }) -StatePath $Script:checkState | Should -Be 1
+    }
+
+    It "Ignores explicit keys after a Data Protection reset, but not after a machine-wide key reset" {
+        Mock Get-DataProtectionKeyResetState { [PSCustomObject]@{ Unreadable = @(); Old = @(); New = @([PSCustomObject]@{ Id = "33333333-3333-3333-3333-333333333333" }) } }
+        Set-Content -Path (Join-Path $Script:checkState $Script:StateFileName) -Value '{ "Scope": "DataProtection", "ResetUtc": "2026-12-12T00:00:00Z", "OldDataProtectionKeyIds": ["11111111-1111-1111-1111-111111111111"] }'
+        Invoke-AspNetKeyCheck -Inventory $Script:explicitInventory -StatePath $Script:checkState | Should -Be 0
+
+        Set-Content -Path (Join-Path $Script:checkState $Script:StateFileName) -Value '{ "Scope": "MachineKey", "ResetUtc": "2026-12-12T00:00:00Z", "OldFingerprint": "0000000000000000 (1024 bytes)" }'
+        Invoke-AspNetKeyCheck -Inventory $Script:explicitInventory -StatePath $Script:checkState | Should -Be 3
     }
 }
 
+Describe "Test-AspNetKeyResetRecord" {
+    It "Accepts records written by the script, also without a previous key" {
+        Test-AspNetKeyResetRecord -Record ('{ "Scope": "All", "ResetUtc": "2026-12-12T00:00:00Z", "InProgress": false, "OldFingerprint": "F2A498E38FC0DE8E (1024 bytes)", "OldDataProtectionKeyIds": ["11111111-1111-1111-1111-111111111111"] }' | ConvertFrom-Json) | Should -BeTrue
+        Test-AspNetKeyResetRecord -Record ('{ "Scope": "MachineKey", "ResetUtc": "2026-12-12T00:00:00Z", "OldFingerprint": null }' | ConvertFrom-Json) | Should -BeTrue
+        Test-AspNetKeyResetRecord -Record ('{ "Scope": "DataProtection", "ResetUtc": "2026-12-12T00:00:00Z", "OldDataProtectionKeyIds": [] }' | ConvertFrom-Json) | Should -BeTrue
+    }
+
+    It "Rejects values in a format the script never writes" {
+        Test-AspNetKeyResetRecord -Record ('{ "Scope": "MachineKey", "ResetUtc": "2026-12-12T00:00:00Z", "OldFingerprint": 17 }' | ConvertFrom-Json) | Should -BeFalse
+        Test-AspNetKeyResetRecord -Record ('{ "Scope": "DataProtection", "ResetUtc": "2026-12-12T00:00:00Z", "OldDataProtectionKeyIds": ["x"] }' | ConvertFrom-Json) | Should -BeFalse
+        Test-AspNetKeyResetRecord -Record ('{ "Scope": "MachineKey", "ResetUtc": "2026-12-12T00:00:00Z", "InProgress": "no", "OldFingerprint": null }' | ConvertFrom-Json) | Should -BeFalse
+        Test-AspNetKeyResetRecord -Record ('{ "Scope": "MachineKey", "ResetUtc": "yesterday", "OldFingerprint": null }' | ConvertFrom-Json) | Should -BeFalse
+    }
+}
+
+Describe "Save-AspNetKeyJson" {
+    It "Replaces an existing record without leaving a temporary file" {
+        Mock Test-RestrictedAccess { $true }
+        $path = Join-Path $TestDrive "state.json"
+        Save-AspNetKeyJson -Path $path -InputObject ([PSCustomObject]@{ Scope = "MachineKey"; InProgress = $true })
+        Save-AspNetKeyJson -Path $path -InputObject ([PSCustomObject]@{ Scope = "MachineKey"; InProgress = $false })
+        (Get-Content -Path $path -Raw | ConvertFrom-Json).InProgress | Should -BeFalse
+        Test-Path -Path "$path.new" | Should -BeFalse
+    }
+}
+Describe "Resume-ManagedAvailability" {
+    It "Waits for a service that is still stopping before it starts it" {
+        $Script:calls = New-Object System.Collections.Generic.List[string]
+        $service = [PSCustomObject]@{ Name = "MSExchangeHM"; Status = "StopPending" }
+        $service | Add-Member -MemberType ScriptMethod -Name WaitForStatus -Value { param($Status, $Timeout) $Script:calls.Add("Wait$Status"); $this.Status = $Status }
+        $service | Add-Member -MemberType ScriptMethod -Name Refresh -Value { $Script:calls.Add("Refresh") }
+        $service | Add-Member -MemberType ScriptMethod -Name Start -Value { if ($this.Status -ne "Stopped") { throw "cannot start a stopping service" }; $Script:calls.Add("Start") }
+        Mock Get-Service { $service }
+        Mock Write-Host { }
+        @(Resume-ManagedAvailability -Name "MSExchangeHM").Count | Should -Be 0
+        ($Script:calls -join ",") | Should -Be "WaitStopped,Refresh,Start,WaitRunning"
+    }
+}
 Describe "Invoke-AspNetKeyRestore" {
     It "Does not repeat values from a rejected backup manifest" {
         $backup = Join-Path $TestDrive "backup"
