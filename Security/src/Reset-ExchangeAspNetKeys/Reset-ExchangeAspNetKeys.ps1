@@ -9,9 +9,8 @@
     PowerShell and the front-end proxies) run as LocalSystem and use machineKey AutoGenerate,IsolateApps.
     ASP.NET derives each application's key from one machine-wide key that it stores in the LSA secret
     'L$ASP.NETAutoGenKeysV44.0.30319.0'. This key never changes by itself, not even with Exchange updates.
-    The Exchange admin center on Exchange Server 2019 CU15 and later and on Exchange Server SE RTM, and also the
-    front-end applications and PowerShell on Exchange Server SE CU1 and later, use ASP.NET Data Protection
-    keys instead, which are stored as files in the system profile.
+    Depending on the Exchange version and update, some Exchange web applications use ASP.NET Data Protection keys
+    instead, which are stored as files in the system profile.
 
     If these keys may have been exposed, this script replaces them:
       1. Lists how every IIS application stores its keys and stops without changes if something is unexpected,
@@ -27,9 +26,13 @@
     No keys are written to web.config. Run the script on every Exchange Mailbox server, one server at a time,
     with the server taken out of client traffic. Users may need to sign in again.
 
-    Exit codes: 0 = done and verified, 1 = failed (also when a run is interrupted after a change), 2 = done but a
-    new key is not created yet (confirm later with -Check), 3 = stopped before any change (also after a script
-    update), 4 = -Check found no record of a reset on this server.
+    Exit codes: 0 = done and verified, 1 = failed (also when a run is interrupted after it started to change
+    anything), 2 = done but a new key is not created yet (confirm later with -Check), 3 = stopped before any change
+    (also after a script update), 4 = -Check found no record of a reset on this server. A run stopped with Ctrl+C
+    may end with an exit code set by Windows instead. Run -Check afterwards: it returns 1 for a recorded reset that
+    did not complete. A run stopped before the start record was written has not changed active keys, web.config or
+    IIS (a backup may already exist); -Check then reports the previous record or none. An interrupted restore is
+    not recorded; run it again.
 .PARAMETER Scope
     Which keys to replace: All (default), MachineKey (the machine-wide auto-generated key) or DataProtection
     (the ASP.NET Data Protection key files).
@@ -39,7 +42,8 @@
 .PARAMETER ResetExplicitKeys
     Sets explicit validationKey/decryptionKey values in the web.config files of Exchange applications back to
     AutoGenerate,IsolateApps, so that those applications also use the new machine-wide key. A copy of every changed
-    web.config is always saved in a new folder under -BackupPath. -RestoreFromBackup does not undo this change.
+    web.config is always saved in a new folder under -BackupPath. These copies contain the old explicit keys; delete
+    the folder once Exchange works. -RestoreFromBackup does not undo this change.
 .PARAMETER BackupPath
     Parent folder for backups. Default: <SystemDrive>\ExchangeAspNetKeys\Backup
 .PARAMETER StatePath

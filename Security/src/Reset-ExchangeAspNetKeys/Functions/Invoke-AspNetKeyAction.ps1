@@ -78,7 +78,13 @@ function Test-AspNetKeyResetRecord {
         return $false
     }
 
-    if ($names -contains "InProgress" -and $null -ne $Record.InProgress -and $Record.InProgress -isnot [bool]) {
+    # Builds before 26.12.12.1002 wrote InProgress (the inverse of Completed).
+    if ($names -notcontains "Completed" -and $names -contains "InProgress" -and $Record.InProgress -is [bool]) {
+        $Record | Add-Member -NotePropertyName Completed -NotePropertyValue (-not $Record.InProgress)
+        $names += "Completed"
+    }
+
+    if ($names -notcontains "Completed" -or $Record.Completed -isnot [bool]) {
         return $false
     }
 
@@ -168,7 +174,7 @@ function Invoke-AspNetKeyCheck {
             Write-Host "The record of the last reset '$stateFile' is not valid. Nothing was verified." -ForegroundColor Red
             $codes.Add(1)
             $state = $null
-        } elseif ($state.InProgress -eq $true) {
+        } elseif (-not $state.Completed) {
             Write-Host "The last reset (started $($state.ResetUtc) UTC, scope $($state.Scope)) did not complete successfully. Run the reset again." -ForegroundColor Red
             $codes.Add(1)
             $recordedScope = [string]$state.Scope
@@ -312,7 +318,7 @@ function Invoke-AspNetKeyReset {
     $params = @{
         Message   = "Display warning about replacing the ASP.NET keys"
         Target    = "IIS will be stopped and started on this server, and the old ASP.NET keys ($Scope) will be deleted." +
-        "`r`nUsers may need to sign in again to Outlook on the web and the Exchange admin center." +
+        "`r`nUsers may need to sign in again." +
         "`r`nTake the server out of client traffic before you continue." +
         "`r`nDo you want to proceed?"
         Operation = "Replacing the ASP.NET keys of the Exchange web applications"
@@ -356,7 +362,7 @@ function Invoke-AspNetKeyReset {
         Save-AspNetKeyJson -Path (Join-Path $backupDirectory "manifest.json") -InputObject $manifest
     }
 
-    # Recorded before the first change, so that -Check reports an interrupted or failed reset instead of the previous one.
+    # Recorded (Completed = $false) before the first change, so that -Check reports an interrupted or failed reset instead of the previous one.
     $oldDataProtectionKeyIds = @()
     if ($includeDataProtection) {
         $oldDataProtectionKeyIds = @(Get-DataProtectionKeyFile | ForEach-Object { (Get-DataProtectionKeyRecord -File $_).Id } | Where-Object { $null -ne $_ })
@@ -366,11 +372,13 @@ function Invoke-AspNetKeyReset {
     Save-AspNetKeyJson -Path (Join-Path $StatePath $Script:StateFileName) -InputObject ([PSCustomObject]@{
             ResetUtc                = (Get-Date).ToUniversalTime().ToString("o")
             Scope                   = $Scope
-            InProgress              = $true
+            Completed               = $false
             OldFingerprint          = $before
             NewFingerprint          = $null
             OldDataProtectionKeyIds = $oldDataProtectionKeyIds
         })
+    # From here on an interrupted run counts as a failure (exit 1), matching what -Check reports for this record.
+    $Script:AspNetKeyChangeStarted = $true
 
     if ($includeMachineKey -and $explicit.Count -gt 0) {
         # A copy of every web.config is kept, also without -BackupOldKeys. -RestoreFromBackup does not undo this change.
@@ -395,11 +403,12 @@ function Invoke-AspNetKeyReset {
         $copies = @(Invoke-ExplicitMachineKeyReset -Application $explicit -BackupDirectory $backupDirectory)
         $manifest.WebConfigFiles = $copies
         Save-AspNetKeyJson -Path (Join-Path $backupDirectory "manifest.json") -InputObject $manifest
-        Write-Host "Copies of the changed web.config files: '$backupDirectory'. -RestoreFromBackup does not put them back." -ForegroundColor Yellow
+        Write-Host "Copies of the changed web.config files, which contain the old explicit keys: '$backupDirectory'. -RestoreFromBackup does not put them back." -ForegroundColor Yellow
 
         $Inventory = @(Get-AspNetKeyInventory)
         if (@($Inventory | Where-Object { $_.Category -eq "Explicit" }).Count -gt 0) {
             Write-Host "Explicit keys are still present after setting them to AutoGenerate. The keys were not replaced." -ForegroundColor Red
+            Write-Warning "The backup folder '$backupDirectory' contains the OLD keys. Delete it once it is no longer needed."
             return 1
         }
 
@@ -454,6 +463,10 @@ function Invoke-AspNetKeyReset {
         }
     } catch {
         Write-Host "Reset failed: $(Get-ErrorMessageText -ErrorRecord $_)" -ForegroundColor Red
+        if ($null -ne $backupDirectory) {
+            Write-Warning "The backup folder '$backupDirectory' contains the OLD keys. Delete it once it is no longer needed."
+        }
+
         return 1
     }
 
@@ -494,16 +507,16 @@ function Invoke-AspNetKeyReset {
         } elseif ($keyState.New.Count -gt 0) {
             Write-Host "New, complete Data Protection key record created (key id $(($keyState.New | ForEach-Object { $_.Id }) -join ', ')); its structure was checked, decryption is not tested." -ForegroundColor Green
         } else {
-            Write-Warning "Old Data Protection keys deleted. A new key is created the first time an application on this server needs one (for example a sign-in to the Exchange admin center). Run this script with -Check later to confirm."
+            Write-Warning "Old Data Protection keys deleted. A new Data Protection key is created the first time an Exchange application needs one. Run this script with -Check later to confirm."
             $codes.Add(2)
         }
     }
 
-    # The record is marked complete only if every check passed or is pending; after a failure -Check keeps reporting it.
+    # Completed is $true only if every check passed or is pending; after a failure -Check keeps reporting it.
     Save-AspNetKeyJson -Path (Join-Path $StatePath $Script:StateFileName) -InputObject ([PSCustomObject]@{
             ResetUtc                = $Script:KeyResetChangedAt.ToUniversalTime().ToString("o")
             Scope                   = $Scope
-            InProgress              = ($codes -contains 1)
+            Completed               = -not ($codes -contains 1)
             OldFingerprint          = $before
             NewFingerprint          = $after
             OldDataProtectionKeyIds = $Script:KeyResetOldDataProtectionKeys

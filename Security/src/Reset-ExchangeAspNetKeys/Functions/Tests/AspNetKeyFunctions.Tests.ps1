@@ -362,32 +362,42 @@ Describe "Invoke-AspNetKeyCheck" {
     }
 
     It "Returns 1 when the last reset did not complete" {
-        Set-Content -Path (Join-Path $Script:checkState $Script:StateFileName) -Value '{ "Scope": "MachineKey", "ResetUtc": "2026-12-12T00:00:00Z", "InProgress": true, "OldFingerprint": "0000000000000000 (1024 bytes)" }'
+        Set-Content -Path (Join-Path $Script:checkState $Script:StateFileName) -Value '{ "Scope": "MachineKey", "ResetUtc": "2026-12-12T00:00:00Z", "Completed": false, "OldFingerprint": "0000000000000000 (1024 bytes)" }'
         Invoke-AspNetKeyCheck -Inventory @([PSCustomObject]@{ Category = "MachineKeyLsa" }) -StatePath $Script:checkState | Should -Be 1
     }
 
     It "Ignores explicit keys after a Data Protection reset, but not after a machine-wide key reset" {
         Mock Get-DataProtectionKeyResetState { [PSCustomObject]@{ Unreadable = @(); Old = @(); New = @([PSCustomObject]@{ Id = "33333333-3333-3333-3333-333333333333" }) } }
-        Set-Content -Path (Join-Path $Script:checkState $Script:StateFileName) -Value '{ "Scope": "DataProtection", "ResetUtc": "2026-12-12T00:00:00Z", "OldDataProtectionKeyIds": ["11111111-1111-1111-1111-111111111111"] }'
+        Set-Content -Path (Join-Path $Script:checkState $Script:StateFileName) -Value '{ "Scope": "DataProtection", "ResetUtc": "2026-12-12T00:00:00Z", "Completed": true, "OldDataProtectionKeyIds": ["11111111-1111-1111-1111-111111111111"] }'
         Invoke-AspNetKeyCheck -Inventory $Script:explicitInventory -StatePath $Script:checkState | Should -Be 0
 
-        Set-Content -Path (Join-Path $Script:checkState $Script:StateFileName) -Value '{ "Scope": "MachineKey", "ResetUtc": "2026-12-12T00:00:00Z", "OldFingerprint": "0000000000000000 (1024 bytes)" }'
+        Set-Content -Path (Join-Path $Script:checkState $Script:StateFileName) -Value '{ "Scope": "MachineKey", "ResetUtc": "2026-12-12T00:00:00Z", "Completed": true, "OldFingerprint": "0000000000000000 (1024 bytes)" }'
         Invoke-AspNetKeyCheck -Inventory $Script:explicitInventory -StatePath $Script:checkState | Should -Be 3
     }
 }
 
 Describe "Test-AspNetKeyResetRecord" {
     It "Accepts records written by the script, also without a previous key" {
-        Test-AspNetKeyResetRecord -Record ('{ "Scope": "All", "ResetUtc": "2026-12-12T00:00:00Z", "InProgress": false, "OldFingerprint": "F2A498E38FC0DE8E (1024 bytes)", "OldDataProtectionKeyIds": ["11111111-1111-1111-1111-111111111111"] }' | ConvertFrom-Json) | Should -BeTrue
-        Test-AspNetKeyResetRecord -Record ('{ "Scope": "MachineKey", "ResetUtc": "2026-12-12T00:00:00Z", "OldFingerprint": null }' | ConvertFrom-Json) | Should -BeTrue
-        Test-AspNetKeyResetRecord -Record ('{ "Scope": "DataProtection", "ResetUtc": "2026-12-12T00:00:00Z", "OldDataProtectionKeyIds": [] }' | ConvertFrom-Json) | Should -BeTrue
+        Test-AspNetKeyResetRecord -Record ('{ "Scope": "All", "ResetUtc": "2026-12-12T00:00:00Z", "Completed": true, "OldFingerprint": "F2A498E38FC0DE8E (1024 bytes)", "OldDataProtectionKeyIds": ["11111111-1111-1111-1111-111111111111"] }' | ConvertFrom-Json) | Should -BeTrue
+        Test-AspNetKeyResetRecord -Record ('{ "Scope": "MachineKey", "ResetUtc": "2026-12-12T00:00:00Z", "Completed": true, "OldFingerprint": null }' | ConvertFrom-Json) | Should -BeTrue
+        Test-AspNetKeyResetRecord -Record ('{ "Scope": "DataProtection", "ResetUtc": "2026-12-12T00:00:00Z", "Completed": true, "OldDataProtectionKeyIds": [] }' | ConvertFrom-Json) | Should -BeTrue
+    }
+
+    It "Reads records of earlier builds that wrote InProgress" {
+        $done = '{ "Scope": "MachineKey", "ResetUtc": "2026-12-12T00:00:00Z", "InProgress": false, "OldFingerprint": null }' | ConvertFrom-Json
+        Test-AspNetKeyResetRecord -Record $done | Should -BeTrue
+        $done.Completed | Should -BeTrue
+        $open = '{ "Scope": "MachineKey", "ResetUtc": "2026-12-12T00:00:00Z", "InProgress": true, "OldFingerprint": null }' | ConvertFrom-Json
+        Test-AspNetKeyResetRecord -Record $open | Should -BeTrue
+        $open.Completed | Should -BeFalse
+        Test-AspNetKeyResetRecord -Record ('{ "Scope": "MachineKey", "ResetUtc": "2026-12-12T00:00:00Z", "OldFingerprint": null }' | ConvertFrom-Json) | Should -BeFalse
     }
 
     It "Rejects values in a format the script never writes" {
-        Test-AspNetKeyResetRecord -Record ('{ "Scope": "MachineKey", "ResetUtc": "2026-12-12T00:00:00Z", "OldFingerprint": 17 }' | ConvertFrom-Json) | Should -BeFalse
-        Test-AspNetKeyResetRecord -Record ('{ "Scope": "DataProtection", "ResetUtc": "2026-12-12T00:00:00Z", "OldDataProtectionKeyIds": ["x"] }' | ConvertFrom-Json) | Should -BeFalse
-        Test-AspNetKeyResetRecord -Record ('{ "Scope": "MachineKey", "ResetUtc": "2026-12-12T00:00:00Z", "InProgress": "no", "OldFingerprint": null }' | ConvertFrom-Json) | Should -BeFalse
-        Test-AspNetKeyResetRecord -Record ('{ "Scope": "MachineKey", "ResetUtc": "yesterday", "OldFingerprint": null }' | ConvertFrom-Json) | Should -BeFalse
+        Test-AspNetKeyResetRecord -Record ('{ "Scope": "MachineKey", "ResetUtc": "2026-12-12T00:00:00Z", "Completed": true, "OldFingerprint": 17 }' | ConvertFrom-Json) | Should -BeFalse
+        Test-AspNetKeyResetRecord -Record ('{ "Scope": "DataProtection", "ResetUtc": "2026-12-12T00:00:00Z", "Completed": true, "OldDataProtectionKeyIds": ["x"] }' | ConvertFrom-Json) | Should -BeFalse
+        Test-AspNetKeyResetRecord -Record ('{ "Scope": "MachineKey", "ResetUtc": "2026-12-12T00:00:00Z", "Completed": "yes", "OldFingerprint": null }' | ConvertFrom-Json) | Should -BeFalse
+        Test-AspNetKeyResetRecord -Record ('{ "Scope": "MachineKey", "ResetUtc": "yesterday", "Completed": true, "OldFingerprint": null }' | ConvertFrom-Json) | Should -BeFalse
     }
 }
 
@@ -395,9 +405,9 @@ Describe "Save-AspNetKeyJson" {
     It "Replaces an existing record without leaving a temporary file" {
         Mock Test-RestrictedAccess { $true }
         $path = Join-Path $TestDrive "state.json"
-        Save-AspNetKeyJson -Path $path -InputObject ([PSCustomObject]@{ Scope = "MachineKey"; InProgress = $true })
-        Save-AspNetKeyJson -Path $path -InputObject ([PSCustomObject]@{ Scope = "MachineKey"; InProgress = $false })
-        (Get-Content -Path $path -Raw | ConvertFrom-Json).InProgress | Should -BeFalse
+        Save-AspNetKeyJson -Path $path -InputObject ([PSCustomObject]@{ Scope = "MachineKey"; Completed = $false })
+        Save-AspNetKeyJson -Path $path -InputObject ([PSCustomObject]@{ Scope = "MachineKey"; Completed = $true })
+        (Get-Content -Path $path -Raw | ConvertFrom-Json).Completed | Should -BeTrue
         Test-Path -Path "$path.new" | Should -BeFalse
     }
 }

@@ -11,7 +11,7 @@ The `Reset-ExchangeAspNetKeys.ps1` script replaces the ASP.NET keys that the Exc
 ## How Exchange Server stores these keys
 
 - The Exchange web applications (Outlook on the web, EWS, ActiveSync, Autodiscover, OAB, MAPI, RPC, PowerShell and the front-end proxies) run as `LocalSystem` and use `machineKey` with `AutoGenerate,IsolateApps`. ASP.NET derives each application's key from one machine-wide key that it stores in the LSA secret `L$ASP.NETAutoGenKeysV44.0.30319.0`. This key never changes by itself, not even with Exchange cumulative or security updates.
-- The Exchange admin center on Exchange Server 2019 CU15 and later and on Exchange Server SE RTM, and also the front-end applications and PowerShell on Exchange Server SE CU1 and later, use ASP.NET Data Protection keys instead. They are stored as files in `%windir%\System32\config\systemprofile\AppData\Local\ASP.NET\DataProtection-Keys`.
+- Depending on the Exchange version and update, some Exchange web applications use ASP.NET Data Protection keys instead. They are stored as files in `%windir%\System32\config\systemprofile\AppData\Local\ASP.NET\DataProtection-Keys`.
 
 The script replaces both in one IIS outage. It does not write keys to `web.config`.
 
@@ -30,17 +30,17 @@ The script replaces both in one IIS outage. It does not write keys to `web.confi
 
 Non-Exchange applications that run as `LocalSystem` with `AutoGenerate` use the same machine-wide key. The script lists them as a warning; their key is replaced too.
 
-A new Data Protection key is created the first time an application on the server needs one, for example when somebody signs in to the Exchange admin center. Run the script with `-Check` afterwards: it reads every XML file in the key folder as Data Protection does, applies revocations, reports the id of a complete, unexpired new key record, and fails if a key that existed before the reset is present again or a file in the folder cannot be read.
+A new Data Protection key is created the first time an Exchange application needs one. Run the script with `-Check` afterwards: it reads every XML file in the key folder as Data Protection does, applies revocations, reports the id of a complete, unexpired new key record, and fails if a key that existed before the reset is present again or a file in the folder cannot be read.
 
 ## Requirements
 
 - Run the script on each Exchange Mailbox server, one server at a time, in 64-bit Windows PowerShell as Administrator. The Exchange Management Shell is not required.
-- Take the server out of client traffic before you run the script. All Exchange web protocols are unavailable while IIS is stopped. Users may need to sign in again to Outlook on the web and the Exchange admin center.
+- Take the server out of client traffic before you run the script. All Exchange web protocols are unavailable while IIS is stopped. Users may need to sign in again.
 - The script asks for confirmation before it changes anything. For an unattended run, add `-Confirm:$false`.
 - If the script updates itself to a newer version, it stops after the update with exit code 3 without changing anything. Run it again. Only a signed release replaces the script; `-Check` never updates it.
 - On servers without internet access the version check fails and the script continues. Add `-SkipVersionCheck` to skip it.
 - If you run the script with a different `-BackupPath` or `-StatePath` that already exists, that folder must be accessible only to SYSTEM and Administrators. `-Check` ignores the record of the last reset, and fails, if others can change it.
-- If a run is interrupted while IIS is stopped, start IIS (`iisreset /start`) and the Managed Availability services (`Start-Service MSExchangeHM, MSExchangeHMRecovery`). `-Check` warns if Managed Availability is not running.
+- If a run is interrupted (for example with Ctrl+C), Windows may end it with its own exit code instead of 1. Make sure IIS and the Managed Availability services are running (`iisreset /start`, `Start-Service MSExchangeHM, MSExchangeHMRecovery`), then run `-Check`: it returns 1 for a recorded reset that did not complete, and it warns if Managed Availability is not running. Then run the reset again. A run stopped before the start record was written has not changed active keys, `web.config` or IIS (a backup may already exist); `-Check` then reports the previous record or none. An interrupted restore is not recorded; run the restore again.
 - The script writes a debug log to the current folder, also with `-WhatIf` and `-Check`. The log contains the configuration, key fingerprints and key ids, not the keys. Access is restricted to SYSTEM and Administrators right after the log is created (its first line, a start time, is written before that); if the script is not run as administrator, this may fail.
 
 ## How To Run
@@ -85,7 +85,7 @@ Parameter | Description
 ----------|------------
 Scope | Which keys to replace: `All` (default), `MachineKey` or `DataProtection`.
 BackupOldKeys | Saves the old keys so that `-RestoreFromBackup` can bring them back. Off by default. Delete the backup folder once you no longer need it.
-ResetExplicitKeys | Sets explicit `validationKey`/`decryptionKey` values in the `web.config` files of Exchange applications back to `AutoGenerate,IsolateApps`. A copy of every changed `web.config` is always saved in a new folder under `-BackupPath`; old keys are saved there only with `-BackupOldKeys`. `-RestoreFromBackup` does not undo this change; copy the saved files back if needed.
+ResetExplicitKeys | Sets explicit `validationKey`/`decryptionKey` values in the `web.config` files of Exchange applications back to `AutoGenerate,IsolateApps`. A copy of every changed `web.config` is always saved in a new folder under `-BackupPath`. These copies contain the old explicit keys; delete the folder once Exchange works. The machine-wide key and the Data Protection keys are saved only with `-BackupOldKeys`. `-RestoreFromBackup` does not undo this change; copy the saved files back if needed.
 BackupPath | Parent folder for backups. Default: `<SystemDrive>\ExchangeAspNetKeys\Backup`.
 StatePath | Folder for the record of the last reset, used by `-Check`. Default: `<SystemDrive>\ExchangeAspNetKeys\State`.
 Check | Reports how the keys are stored and whether the last reset completed. Makes no changes and never updates the script; a newer version is only reported.
