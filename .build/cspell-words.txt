@@ -5,6 +5,7 @@ amsi
 anob
 Antispam
 asmx
+aspnet
 Authenticode
 authsspi
 autodiscover
@@ -22,7 +23,9 @@ contoso
 CTMM
 Datacenter
 dcom
+decryptor
 DMARC
+dpapi
 Dsamain
 DTLS
 dumptidset
@@ -34,6 +37,7 @@ EICAR
 eicar
 Emotet
 emsmdb
+encryptor
 Entra
 EOMT
 epmap
@@ -55,12 +59,14 @@ GCDO
 github
 globalsequence
 Hashtable
+healthcheck
 HHMM
 HKCR
 HKCU
 HKEY
 HKLM
 HMAC
+hmacsha
 HMAEAS
 Hmmss
 hostcontrollerservice
@@ -124,6 +130,7 @@ notmatch
 nspi
 NTFS
 ntlm
+NTSTATUS
 NUMA
 nupkg
 odata
