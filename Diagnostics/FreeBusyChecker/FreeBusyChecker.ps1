@@ -34,7 +34,7 @@ PS C:\scripts\FreeBusyChecker> Connect-ExchangeOnline -Prefix EO
 Allows you to choose the authentication type to validate.
 .PARAMETER Org
 Allows you to choose the organization type to validate.
-.PARAMETER OnPremUser
+.PARAMETER OnPremisesUser
 Specifies the Exchange On Premise User that will be used to test Free Busy Settings.
 .PARAMETER OnlineUser
 Specifies the Exchange Online User that will be used to test Free Busy Settings.
@@ -46,6 +46,17 @@ Specifies the EWS (Exchange Web Services) URL for on-premises Exchange Server.
 Specifies the local AD domain for the on-premises Organization.
 .PARAMETER Help
 Show help for this script.
+.PARAMETER TenantId
+Selects the tenant-specific AzureAD AuthServer. Use this when target domains do not uniquely identify one tenant.
+.PARAMETER AzureEnvironment
+Selects the cloud endpoints for dedicated hybrid application and Graph checks. Defaults to Global.
+.PARAMETER CheckCloudApplication
+Uses an existing Microsoft Graph PowerShell session in this Exchange Management Shell for read-only inspection of the dedicated application, permissions, consent, and Auth certificate registration. Sign in with Connect-MgGraph and delegated Application.Read.All before running the checker.
+.PARAMETER TestGraphAvailability
+Tests Graph availability using the dedicated application and the current local Auth certificate. Requires GraphMailbox.
+This tests application access to Graph, not the complete Exchange-routed Free/Busy lookup.
+.PARAMETER GraphMailbox
+Specifies the Exchange Online mailbox UPN used for the optional Graph availability probe.
 
 .EXAMPLE
 .\FreeBusyChecker.ps1
@@ -63,18 +74,23 @@ This cmdlet will run the Free Busy Checker Script for Exchange Online Availabili
 .\FreeBusyChecker.ps1 -Org ExchangeOnPremise
 This cmdlet will run the Free Busy Checker Script for Exchange On-Premises OAuth or DAuth Availability Configurations.
 .EXAMPLE
-.\FreeBusyChecker.ps1 -Org All
+.\FreeBusyChecker.ps1 -Org ExchangeOnPremise,ExchangeOnline -Auth All
 This cmdlet will run the Free Busy Checker Script for Exchange On-Premises and Exchange Online OAuth or DAuth Availability Configurations.
 .EXAMPLE
 .\FreeBusyChecker.ps1 -Org ExchangeOnPremise -Auth OAuth
 This cmdlet will run the Free Busy Checker Script for Exchange On-Premises Availability OAuth Configurations
+.EXAMPLE
+.\FreeBusyChecker.ps1 -Org ExchangeOnPremise -Auth OAuth -SkipVersionCheck -TenantId "11111111-2222-3333-4444-555555555555"
+Checks the dedicated hybrid application and Graph configuration locally without signing in to Microsoft Graph.
+.EXAMPLE
+.\FreeBusyChecker.ps1 -Org ExchangeOnPremise -Auth OAuth -SkipVersionCheck -CheckCloudApplication -TestGraphAvailability -GraphMailbox "user@contoso.com"
+After signing in with Connect-MgGraph in the same shell, inspects the dedicated application in Entra ID and requests availability with the dedicated app's own certificate credentials.
 #>
 
 # Exchange On-Premises
 #>
 #region Properties and Parameters
 
-#Requires -Module ExchangeOnlineManagement
 #Requires -Module ActiveDirectory
 
 [CmdletBinding(DefaultParameterSetName = "FreeBusyInfo_OP", SupportsShouldProcess)]
@@ -98,14 +114,43 @@ param(
     [string]$OnPremEWSUrl,
     [Parameter(Mandatory = $false, ParameterSetName = "Test")]
     [string]$OnPremLocalDomain,
+    [Parameter(Mandatory = $false, ParameterSetName = "Test")]
+    [ValidatePattern("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")]
+    [string]$TenantId,
+    [Parameter(Mandatory = $false, ParameterSetName = "Test")]
+    [ValidateSet("Global", "USGovernmentL4", "USGovernmentL5", "ChinaCloud", "BleuCloud", "DelosCloud")]
+    [string]$AzureEnvironment = "Global",
+    [Parameter(Mandatory = $false, ParameterSetName = "Test")]
+    [switch]$CheckCloudApplication,
+    [Parameter(Mandatory = $false, ParameterSetName = "Test")]
+    [switch]$TestGraphAvailability,
+    [Parameter(Mandatory = $false, ParameterSetName = "Test")]
+    [ValidatePattern("^[^@\s/]+@[^@\s/]+$")]
+    [string]$GraphMailbox,
     [Parameter(Mandatory = $true, ParameterSetName = "ScriptUpdateOnly", HelpMessage = "Update only script.")]
     [switch]$ScriptUpdateOnly,
-    [Parameter(Mandatory = $false, ParameterSetName = "SkipVersionCheck", HelpMessage = "Skip version check.")]
     [switch]$SkipVersionCheck
 )
 begin {
+    if ($TestGraphAvailability -and [string]::IsNullOrWhiteSpace($GraphMailbox)) {
+        throw "Specify -GraphMailbox with the Exchange Online mailbox UPN when using -TestGraphAvailability."
+    }
+    if (($CheckCloudApplication -or $TestGraphAvailability) -and
+        (($Auth -and $Auth -notcontains "OAuth" -and $Auth -notcontains "All") -or
+        ($Org -and $Org -notcontains "ExchangeOnPremise"))) {
+        throw "Optional Graph checks require on-premises OAuth checks. Use -Org ExchangeOnPremise -Auth OAuth or include both organizations/authentication methods."
+    }
     . $PSScriptRoot\Functions\OnPremDAuthFunctions.ps1
     . $PSScriptRoot\Functions\OnPremOAuthFunctions.ps1
+    $helperLoadPreference = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = "Stop"
+        . $PSScriptRoot\Functions\HybridGraphFunctions.ps1
+    } catch {
+        throw "Unable to load FreeBusyChecker helper files. For a copied lab deployment, run the standalone built FreeBusyChecker.ps1. To run the multi-file source, keep the complete CSS-Exchange repository folder structure, including Shared. Dependency error: $($_.Exception.Message)"
+    } finally {
+        $ErrorActionPreference = $helperLoadPreference
+    }
     . $PSScriptRoot\Functions\ExoDAuthFunctions.ps1
     . $PSScriptRoot\Functions\ExoOAuthFunctions.ps1
     . $PSScriptRoot\Functions\htmlContent.ps1
@@ -116,6 +161,7 @@ begin {
 } end {
     $Script:countOrgRelIssues = (0)
     $Script:WebServicesVirtualDirectory = $null
+    $Script:HybridGraphAssessment = $null
     $Script:Server = hostname
     $Script:startingDate = (Get-Date -Format yyyyMMdd_HHmmss)
     $Script:htmlFile = "$PSScriptRoot\FBCheckerOutput_$($Script:startingDate).html"
@@ -124,12 +170,12 @@ begin {
     #Parameter input
 
     if (-not $OnlineUser) {
-        $Script:UserOnline = Get-RemoteMailbox -ResultSize 1 -WarningAction SilentlyContinue
-        $Script:UserOnline = $Script:UserOnline.RemoteRoutingAddress.SmtpAddress
+        $remoteMailbox = Get-RemoteMailbox -ResultSize 1 -WarningAction SilentlyContinue
     } else {
-        $Script:UserOnline = Get-RemoteMailbox $OnlineUser -ResultSize 1 -WarningAction SilentlyContinue -ErrorAction SilentlyContinue
-        $Script:UserOnline = $Script:UserOnline.RemoteRoutingAddress.SmtpAddress
+        $remoteMailbox = Get-RemoteMailbox $OnlineUser -ResultSize 1 -WarningAction SilentlyContinue -ErrorAction SilentlyContinue
     }
+    $Script:UserOnline = $remoteMailbox.RemoteRoutingAddress.SmtpAddress
+    $Script:OnlinePrimarySmtpAddress = [string]$remoteMailbox.PrimarySmtpAddress
 
     $Script:ExchangeOnlineDomain = ($Script:UserOnline -split "@")[1]
 
@@ -219,13 +265,20 @@ begin {
             Write-Host "  Testing OAuth Configuration"
             IntraOrgConCheck
             PrintDynamicWidthLine
-            AuthServerCheck
+            $hybridCheckParams = @{
+                TenantId              = $TenantId
+                AzureEnvironment      = $AzureEnvironment
+                CheckCloudApplication = $CheckCloudApplication
+                TestGraphAvailability = $TestGraphAvailability
+                GraphMailbox          = $GraphMailbox
+            }
+            AuthServerCheck @hybridCheckParams
             PrintDynamicWidthLine
-            PartnerApplicationCheck
+            $linkedAccountIdentity = PartnerApplicationCheck
             PrintDynamicWidthLine
-            ApplicationAccountCheck
+            $roleAssignee = ApplicationAccountCheck -LinkedAccountIdentity $linkedAccountIdentity
             PrintDynamicWidthLine
-            ManagementRoleAssignmentCheck
+            ManagementRoleAssignmentCheck -RoleAssignee $roleAssignee
             PrintDynamicWidthLine
             AuthConfigCheck
             PrintDynamicWidthLine

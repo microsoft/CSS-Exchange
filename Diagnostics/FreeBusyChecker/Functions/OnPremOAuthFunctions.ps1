@@ -48,67 +48,66 @@ function IntraOrgConCheck {
     IntraOrgConCheckHtml
 }
 function AuthServerCheck {
-    #PrintDynamicWidthLine
-    Write-Host -ForegroundColor Green " Get-AuthServer | Select Name, Realm, IssuerIdentifier, TokenIssuingEndpoint, AuthMetadataUrl, Enabled"
+    [CmdletBinding()]
+    param(
+        [string]$TenantId,
+        [string]$AzureEnvironment = "Global",
+        [switch]$CheckCloudApplication,
+        [switch]$TestGraphAvailability,
+        [string]$GraphMailbox
+    )
+
+    $targetDomains = @($Script:ExchangeOnlineDomain)
+    if (-not [string]::IsNullOrWhiteSpace($Script:OnlinePrimarySmtpAddress)) {
+        $targetDomains += ($Script:OnlinePrimarySmtpAddress -split "@")[-1]
+    }
+    $params = @{
+        Server                = $Script:Server
+        TenantId              = $TenantId
+        TargetDomains         = $targetDomains
+        AzureEnvironment      = $AzureEnvironment
+        CheckCloudApplication = $CheckCloudApplication
+        TestGraphAvailability = $TestGraphAvailability
+        GraphMailbox          = $GraphMailbox
+    }
+    $Script:HybridGraphAssessment = Invoke-FreeBusyHybridCheck @params
     PrintDynamicWidthLine
-    $AuthServer = Get-AuthServer |
-        Where-Object { $_.Name -like "EvoSts*" } |
-        Sort-Object Name |
-        Select-Object -First 1 Name, Realm, IssuerIdentifier, TokenIssuingEndpoint, AuthMetadataUrl, Enabled
-    $AuthServer
-    $Script:tDAuthServerIssuerIdentifier = $AuthServer.IssuerIdentifier
-    $Script:tDAuthServerTokenIssuingEndpoint = $AuthServer.TokenIssuingEndpoint
-    $Script:tDAuthServerAuthMetadataUrl = $AuthServer.AuthMetadataUrl
-    $Script:tDAuthServerEnabled = $AuthServer.Enabled
-    PrintDynamicWidthLine
-    Write-Host -ForegroundColor Green " Summary - Auth Server"
-    PrintDynamicWidthLine
-    Write-Host -ForegroundColor White " IssuerIdentifier: "
-    if ($AuthServer.IssuerIdentifier -like "https://sts.windows.net/$($AuthServer.Realm)/" ) {
-        Write-Host -ForegroundColor Green " " $AuthServer.IssuerIdentifier
-        $Script:tDAuthServerIssuerIdentifierColor = "green"
-    } else {
-        Write-Host -ForegroundColor Red " IssuerIdentifier appears not to be correct."
-        Write-Host -ForegroundColor White " Should be https://sts.windows.net/<Cloud Tenant ID>/"
-        $Script:tDAuthServerIssuerIdentifierColor = "red"
+    Write-Host -ForegroundColor Green " Dedicated hybrid application / Graph availability"
+    foreach ($finding in $Script:HybridGraphAssessment.Findings) {
+        $color = switch ($finding.Status) {
+            "Pass" { "Green" }
+            "Fail" { "Red" }
+            "Warning" { "Yellow" }
+            default { "Gray" }
+        }
+        Write-Host -ForegroundColor $color " [$($finding.Status)] $($finding.Name): $($finding.Details)"
     }
-    Write-Host -ForegroundColor White " TokenIssuingEndpoint: "
-    if ($AuthServer.TokenIssuingEndpoint -like "https://login.windows.net/common/oauth2/token*" ) {
-        Write-Host -ForegroundColor Green " " $AuthServer.TokenIssuingEndpoint
-        $Script:tDAuthServerTokenIssuingEndpointColor = "green"
-    } else {
-        Write-Host -ForegroundColor Red " TokenIssuingEndpoint appears not to be correct."
-        Write-Host -ForegroundColor White " Should be  https://login.windows.net/common/oauth2/token"
-        $Script:tDAuthServerTokenIssuingEndpointColor = "red"
-    }
-    Write-Host -ForegroundColor White " AuthMetadataUrl: "
-    if ($AuthServer.AuthMetadataUrl -like "https://login.windows.net/*/federationmetadata/2007-06/federationmetadata.xml" ) {
-        Write-Host -ForegroundColor Green " " $AuthServer.AuthMetadataUrl
-        $Script:tDAuthServerAuthMetadataUrlColor = "green"
-    } else {
-        Write-Host -ForegroundColor Red " AuthMetadataUrl appears not to be correct."
-        Write-Host -ForegroundColor White " Should be  https://login.windows.net/<Initial Tenant Domain>/FederationMetadata/2007-06/FederationMetadata.xml"
-        $Script:tDAuthServerAuthMetadataUrlColor = "red"
-    }
-    Write-Host -ForegroundColor White " Enabled: "
-    if ($AuthServer.Enabled -like "True" ) {
-        Write-Host -ForegroundColor Green " " $AuthServer.Enabled
-        $Script:tDAuthServerEnabledColor = "green"
-    } else {
-        Write-Host -ForegroundColor Red " Enabled: False "
-        Write-Host -ForegroundColor White " Should be True"
-        $Script:tDAuthServerEnabledColor = "red"
-    }
-    AuthServerCheckHtml
+    HybridGraphCheckHtml -Assessment $Script:HybridGraphAssessment
 }
 function PartnerApplicationCheck {
-    #PrintDynamicWidthLine
-    Write-Host -ForegroundColor Green " Get-PartnerApplication |  ?{`$_.ApplicationIdentifier -eq '00000002-0000-0ff1-ce00-000000000000'
-    -and `$_.Realm -eq ''} | Select Enabled, ApplicationIdentifier, CertificateStrings, AuthMetadataUrl, Realm, UseAuthServer,
-    AcceptSecurityIdentifierInformation, LinkedAccount, IssuerIdentifier, AppOnlyPermissions, ActAsPermissions, Name"
+    Write-Host -ForegroundColor Green -Object " Reading the Exchange Online partner application and its configured LinkedAccount"
     PrintDynamicWidthLine
-    $PartnerApplication = Get-PartnerApplication | Where-Object { $_.ApplicationIdentifier -eq '00000002-0000-0ff1-ce00-000000000000' -and $_.Realm -eq '' } | Select-Object Enabled, ApplicationIdentifier, CertificateStrings, AuthMetadataUrl, Realm, UseAuthServer, AcceptSecurityIdentifierInformation, LinkedAccount, IssuerIdentifier, AppOnlyPermissions, ActAsPermissions, Name
-    $PartnerApplication
+    $selectionError = $null
+    try {
+        $partnerApplications = @(Get-PartnerApplication -ErrorAction Stop | Where-Object {
+                [string]$_.ApplicationIdentifier -eq "00000002-0000-0ff1-ce00-000000000000" -and
+                [string]::IsNullOrEmpty([string]$_.Realm)
+            } | Select-Object -First 2)
+        if ($partnerApplications.Count -ne 1) {
+            $selectionError = "Could not identify exactly one Exchange Online partner application. No LinkedAccount was selected."
+        }
+    } catch {
+        $selectionError = "Get-PartnerApplication failed: $($_.Exception.Message)"
+    }
+    if ($null -ne $selectionError) {
+        Write-FreeBusyOAuthFindings -Title "Summary - Partner Application" -Findings @(
+            [PSCustomObject]@{ Name = "LinkedAccount"; Status = "Not verified"; Details = $selectionError }
+        )
+        return
+    }
+    $PartnerApplication = $partnerApplications[0]
+    $PartnerApplication | Select-Object -Property Enabled, ApplicationIdentifier, CertificateStrings, AuthMetadataUrl, Realm, UseAuthServer,
+    AcceptSecurityIdentifierInformation, LinkedAccount, IssuerIdentifier, AppOnlyPermissions, ActAsPermissions, Name | Out-Host
     $Script:tdPartnerApplicationEnabled = $PartnerApplication.Enabled
     $Script:tdPartnerApplicationApplicationIdentifier = $PartnerApplication.ApplicationIdentifier
     $Script:tdPartnerApplicationCertificateStrings = $PartnerApplication.CertificateStrings
@@ -116,7 +115,6 @@ function PartnerApplicationCheck {
     $Script:tdPartnerApplicationRealm = $PartnerApplication.Realm
     $Script:tdPartnerApplicationUseAuthServer = $PartnerApplication.UseAuthServer
     $Script:tdPartnerApplicationAcceptSecurityIdentifierInformation = $PartnerApplication.AcceptSecurityIdentifierInformation
-    $Script:tdPartnerApplicationLinkedAccount = $PartnerApplication.LinkedAccount
     $Script:tdPartnerApplicationIssuerIdentifier = $PartnerApplication.IssuerIdentifier
     $Script:tdPartnerApplicationAppOnlyPermissions = $PartnerApplication.AppOnlyPermissions
     $Script:tdPartnerApplicationActAsPermissions = $PartnerApplication.ActAsPermissions
@@ -164,138 +162,187 @@ function PartnerApplicationCheck {
         $Script:tdPartnerApplicationRealmColor = "Red"
         $Script:tdPartnerApplicationRealm = "Should be Blank"
     }
-    Write-Host -ForegroundColor White " LinkedAccount: "
-    if ($PartnerApplication.LinkedAccount -like "$Script:ExchangeOnPremDomain/Users/Exchange Online-ApplicationAccount" -or $PartnerApplication.LinkedAccount -like "$Script:ExchangeOnPremLocalDomain/Users/Exchange Online-ApplicationAccount"  ) {
-        Write-Host -ForegroundColor Green " " $PartnerApplication.LinkedAccount
+    $linkedAccount = $PartnerApplication.LinkedAccount
+    $linkedAccountIdentity = $null
+    $linkedAccountGuid = [guid]::Empty
+    if (-not [string]::IsNullOrWhiteSpace($linkedAccount.DistinguishedName)) {
+        $linkedAccountIdentity = [string]$linkedAccount.DistinguishedName
+    } elseif ([guid]::TryParse([string]$linkedAccount.ObjectGuid, [ref]$linkedAccountGuid) -and $linkedAccountGuid -ne [guid]::Empty) {
+        $linkedAccountIdentity = $linkedAccountGuid.ToString()
+    } elseif ($linkedAccount -is [guid] -and $linkedAccount -ne [guid]::Empty) {
+        $linkedAccountIdentity = $linkedAccount.ToString()
+    } elseif ($linkedAccount -is [string] -and -not [string]::IsNullOrWhiteSpace($linkedAccount)) {
+        $candidateIdentity = $linkedAccount.Trim()
+        if ([guid]::TryParse($candidateIdentity, [ref]$linkedAccountGuid)) {
+            if ($linkedAccountGuid -ne [guid]::Empty) {
+                $linkedAccountIdentity = $linkedAccountGuid.ToString()
+            }
+        } else {
+            $linkedAccountIdentity = $candidateIdentity
+        }
+    }
+    if ($null -ne $linkedAccountIdentity) {
+        $Script:tdPartnerApplicationLinkedAccount = "Configured: $linkedAccountIdentity"
         $Script:tdPartnerApplicationLinkedAccountColor = "green"
-    } else {
-        Write-Host -ForegroundColor Red "  LinkedAccount value does not appear to be correct"
-        Write-Host -ForegroundColor White "  Should be $Script:ExchangeOnPremLocalDomain/Users/Exchange Online-ApplicationAccount"
-        Write-Host "  If you value is empty, set it to correspond to the Exchange Online-ApplicationAccount which is located at the root of Users container in AD. After you make the change, reboot the Servers."
-        Write-Host "  Example: contoso.com/Users/Exchange Online-ApplicationAccount"
+    } elseif ($null -ne $PartnerApplication.PSObject.Properties["LinkedAccount"] -and
+        ($null -eq $linkedAccount -or ($linkedAccount -is [string] -and [string]::IsNullOrWhiteSpace($linkedAccount)))) {
+        $Script:tdPartnerApplicationLinkedAccount = "Not configured on the Exchange Online partner application."
         $Script:tdPartnerApplicationLinkedAccountColor = "red"
-        $Script:tdPartnerApplicationLinkedAccount
+    } else {
+        $Script:tdPartnerApplicationLinkedAccount = "Not verified: the configured account identity could not be read."
+        $Script:tdPartnerApplicationLinkedAccountColor = "gray"
     }
+    Write-Host -ForegroundColor $Script:tdPartnerApplicationLinkedAccountColor -Object " LinkedAccount: $Script:tdPartnerApplicationLinkedAccount"
     PartnerApplicationCheckHtml
+    return $linkedAccountIdentity
 }
+
+function Write-FreeBusyOAuthFindings {
+    param(
+        [string]$Title,
+        [object[]]$Findings
+    )
+
+    PrintDynamicWidthLine
+    Write-Host -ForegroundColor Green -Object " $Title"
+    foreach ($finding in $Findings) {
+        $color = switch ($finding.Status) {
+            "Pass" { "Green" }
+            "Fail" { "Red" }
+            default { "Gray" }
+        }
+        Write-Host -ForegroundColor $color -Object " [$($finding.Status)] $($finding.Name): $($finding.Details)"
+    }
+    Write-FreeBusyFindingsHtml -Title $Title -Findings $Findings
+}
+
 function ApplicationAccountCheck {
-    #PrintDynamicWidthLine
-    Write-Host -ForegroundColor Green " Get-user '$Script:ExchangeOnPremLocalDomain/Users/Exchange Online-ApplicationAccount' | Select Name, RecipientType, RecipientTypeDetails, UserAccountControl"
-    PrintDynamicWidthLine
-    $ApplicationAccount = Get-user "$Script:ExchangeOnPremLocalDomain/Users/Exchange Online-ApplicationAccount" | Select-Object Name, RecipientType, RecipientTypeDetails, UserAccountControl
-    $ApplicationAccount
-    $Script:tdApplicationAccountRecipientType = $ApplicationAccount.RecipientType
-    $Script:tdApplicationAccountRecipientTypeDetails = $ApplicationAccount.RecipientTypeDetails
-    $Script:tdApplicationAccountUserAccountControl = $ApplicationAccount.UserAccountControl
-    PrintDynamicWidthLine
-    Write-Host -ForegroundColor Green " Summary - Application Account"
-    PrintDynamicWidthLine
-    Write-Host -ForegroundColor White " RecipientType: "
-    if ($ApplicationAccount.RecipientType -like "User" ) {
-        Write-Host -ForegroundColor Green " " $ApplicationAccount.RecipientType
-        $Script:tdApplicationAccountRecipientTypeColor = "green"
+    param(
+        [string]$LinkedAccountIdentity
+    )
+
+    $title = "Summary - Application Account"
+    $lookupError = $null
+    $applicationAccount = $null
+    if ([string]::IsNullOrWhiteSpace($LinkedAccountIdentity)) {
+        $lookupError = "No usable LinkedAccount identity was provided by the partner application. Get-User was not run."
     } else {
-        Write-Host -ForegroundColor Red " RecipientType value is $ApplicationAccount.RecipientType "
-        Write-Host -ForegroundColor White " Should be User"
-        $Script:tdApplicationAccountRecipientTypeColor = "red"
+        Write-Host -ForegroundColor Green -Object " Get-User -Identity '$($LinkedAccountIdentity.Replace("'", "''"))'"
+        try {
+            $accounts = @(Get-User -Identity $LinkedAccountIdentity -ErrorAction Stop | Select-Object -First 2)
+            if ($accounts.Count -eq 1) {
+                $applicationAccount = $accounts[0]
+                $returnedIdentities = @(
+                    $applicationAccount.DistinguishedName
+                    $applicationAccount.Identity.DistinguishedName
+                    [string]$applicationAccount.Guid
+                    [string]$applicationAccount.Identity.ObjectGuid
+                    $applicationAccount.CanonicalName
+                    $applicationAccount.UserPrincipalName
+                    [string]$applicationAccount.Identity
+                    $applicationAccount.Name
+                )
+                if ($returnedIdentities -notcontains $LinkedAccountIdentity) {
+                    $lookupError = "Get-User returned an account that did not match '$LinkedAccountIdentity'."
+                }
+            } else {
+                $lookupError = "Get-User did not return exactly one account for '$LinkedAccountIdentity'."
+            }
+        } catch {
+            $lookupError = "Get-User failed for '$LinkedAccountIdentity': $($_.Exception.Message)"
+        }
     }
-    Write-Host -ForegroundColor White " RecipientTypeDetails: "
-    if ($ApplicationAccount.RecipientTypeDetails -like "LinkedUser" ) {
-        Write-Host -ForegroundColor Green " " $ApplicationAccount.RecipientTypeDetails
-        $Script:tdApplicationAccountRecipientTypeDetailsColor = "green"
-    } else {
-        Write-Host -ForegroundColor Red " RecipientTypeDetails value is $ApplicationAccount.RecipientTypeDetails"
-        Write-Host -ForegroundColor White " Should be LinkedUser"
-        $Script:tdApplicationAccountRecipientTypeDetailsColor = "red"
+    if ($null -ne $lookupError) {
+        Write-FreeBusyOAuthFindings -Title $title -Findings @(
+            [PSCustomObject]@{ Name = "LinkedAccount lookup"; Status = "Not verified"; Details = $lookupError }
+            foreach ($propertyName in @("RecipientType", "RecipientTypeDetails", "UserAccountControl")) {
+                [PSCustomObject]@{ Name = $propertyName; Status = "Not verified"; Details = "The linked account could not be verified." }
+            }
+        )
+        return
     }
-    Write-Host -ForegroundColor White " UserAccountControl: "
-    if ($ApplicationAccount.UserAccountControl -like "AccountDisabled, PasswordNotRequired, NormalAccount" ) {
-        Write-Host -ForegroundColor Green " " $ApplicationAccount.UserAccountControl
-        $Script:tdApplicationAccountUserAccountControlColor = "green"
-    } else {
-        Write-Host -ForegroundColor Red " UserAccountControl value does not seem correct"
-        Write-Host -ForegroundColor White " Should be AccountDisabled, PasswordNotRequired, NormalAccount"
-        $Script:tdApplicationAccountUserAccountControlColor = "red"
+
+    $expectedProperties = @(
+        @{ Name = "RecipientType"; Value = "User" }
+        @{ Name = "RecipientTypeDetails"; Value = "LinkedUser" }
+        @{ Name = "UserAccountControl"; Value = "AccountDisabled" }
+    )
+    $findings = @(
+        [PSCustomObject]@{ Name = "LinkedAccount lookup"; Status = "Pass"; Details = "Get-User resolved '$LinkedAccountIdentity'." }
+        foreach ($property in $expectedProperties) {
+            $value = [string]$applicationAccount.($property.Name)
+            if ([string]::IsNullOrWhiteSpace($value)) {
+                $status = "Not verified"
+                $details = "Get-User did not return a value for $($property.Name)."
+            } else {
+                if ($property.Name -eq "UserAccountControl") {
+                    $flags = 0L
+                    if ([long]::TryParse($value, [ref]$flags)) {
+                        $matchesExpected = ($flags -band 2) -ne 0
+                    } else {
+                        $matchesExpected = ($value.Trim() -split "\s*,\s*") -contains $property.Value
+                    }
+                    $expected = "the $($property.Value) flag (a disabled account)"
+                } else {
+                    $matchesExpected = $value -eq $property.Value
+                    $expected = $property.Value
+                }
+                $status = if ($matchesExpected) { "Pass" } else { "Fail" }
+                $details = "Actual: $value. Expected: $expected."
+            }
+            [PSCustomObject]@{ Name = $property.Name; Status = $status; Details = $details }
+        }
+    )
+    Write-FreeBusyOAuthFindings -Title $title -Findings $findings
+
+    foreach ($identity in @($applicationAccount.DistinguishedName, $applicationAccount.Identity.DistinguishedName, $LinkedAccountIdentity)) {
+        if (-not [string]::IsNullOrWhiteSpace($identity)) {
+            return [string]$identity
+        }
     }
-    ApplicationAccountCheckHtml
 }
+
 function ManagementRoleAssignmentCheck {
-    Write-Host -ForegroundColor Green " Get-ManagementRoleAssignment -RoleAssignee Exchange Online-ApplicationAccount | Select Name,Role -AutoSize"
-    PrintDynamicWidthLine
-    $ManagementRoleAssignment = Get-ManagementRoleAssignment -RoleAssignee "Exchange Online-ApplicationAccount" | Select-Object Name, Role
-    $M = $ManagementRoleAssignment | Out-String
-    $M
-    PrintDynamicWidthLine
-    Write-Host -ForegroundColor Green " Summary - Management Role Assignment for the Exchange Online-ApplicationAccount"
-    PrintDynamicWidthLine
-    Write-Host -ForegroundColor White " Role: "
-    if ($ManagementRoleAssignment.Role -like "*UserApplication*" ) {
-        Write-Host -ForegroundColor Green "  UserApplication Role Assigned"
-        $Script:tdManagementRoleAssignmentUserApplication = " UserApplication Role Assigned"
-        $Script:tdManagementRoleAssignmentUserApplicationColor = "green"
+    param(
+        [string]$RoleAssignee
+    )
+
+    $title = "Summary - Management Role Assignments for the linked account"
+    $lookupError = $null
+    if ([string]::IsNullOrWhiteSpace($RoleAssignee)) {
+        $lookupError = "The configured LinkedAccount could not be verified. Get-ManagementRoleAssignment was not run."
     } else {
-        Write-Host -ForegroundColor Red "  UserApplication Role not present for the Exchange Online-ApplicationAccount"
-        $Script:tdManagementRoleAssignmentUserApplication = " UserApplication Role not present"
-        $Script:tdManagementRoleAssignmentUserApplicationColor = "red"
+        Write-Host -ForegroundColor Green -Object " Get-ManagementRoleAssignment -RoleAssignee '$($RoleAssignee.Replace("'", "''"))'"
+        try {
+            $assignments = @(Get-ManagementRoleAssignment -RoleAssignee $RoleAssignee -ErrorAction Stop)
+        } catch {
+            $lookupError = "Get-ManagementRoleAssignment failed for '$RoleAssignee': $($_.Exception.Message)"
+        }
     }
-    if ($ManagementRoleAssignment.Role -like "*ArchiveApplication*" ) {
-        Write-Host -ForegroundColor Green "  ArchiveApplication Role Assigned"
-        $Script:tdManagementRoleAssignmentArchiveApplication = " ArchiveApplication Role Assigned"
-        $Script:tdManagementRoleAssignmentArchiveApplicationColor = "green"
-    } else {
-        Write-Host -ForegroundColor Red "  ArchiveApplication Role not present for the Exchange Online-ApplicationAccount"
-        $Script:tdManagementRoleAssignmentArchiveApplication = " ArchiveApplication Role not Assigned"
-        $Script:tdManagementRoleAssignmentArchiveApplicationColor = "red"
+    if ($null -ne $lookupError) {
+        Write-FreeBusyOAuthFindings -Title $title -Findings @(
+            [PSCustomObject]@{ Name = "Role assignment lookup"; Status = "Not verified"; Details = $lookupError }
+        )
+        return
     }
-    if ($ManagementRoleAssignment.Role -like "*LegalHoldApplication*" ) {
-        Write-Host -ForegroundColor Green "  LegalHoldApplication Role Assigned"
-        $Script:tdManagementRoleAssignmentLegalHoldApplication = " LegalHoldApplication Role Assigned"
-        $Script:tdManagementRoleAssignmentLegalHoldApplicationColor = "green"
-    } else {
-        Write-Host -ForegroundColor Red "  LegalHoldApplication Role not present for the Exchange Online-ApplicationAccount"
-        $Script:tdManagementRoleAssignmentLegalHoldApplication = " LegalHoldApplication Role Assigned"
-        $Script:tdManagementRoleAssignmentLegalHoldApplicationColor = "green"
-    }
-    if ($ManagementRoleAssignment.Role -like "*Mailbox Search*" ) {
-        Write-Host -ForegroundColor Green "  Mailbox Search Role Assigned"
-        $Script:tdManagementRoleAssignmentMailboxSearch = " Mailbox Search Role Assigned"
-        $Script:tdManagementRoleAssignmentMailboxSearchColor = "green"
-    } else {
-        Write-Host -ForegroundColor Red "  Mailbox Search Role not present for the Exchange Online-ApplicationAccount"
-        $Script:tdManagementRoleAssignmentMailboxSearch = " Mailbox Search Role Not Assigned"
-        $Script:tdManagementRoleAssignmentMailboxSearchColor = "red"
-    }
-    if ($ManagementRoleAssignment.Role -like "*TeamMailboxLifecycleApplication*" ) {
-        Write-Host -ForegroundColor Green "  TeamMailboxLifecycleApplication Role Assigned"
-        $Script:tdManagementRoleAssignmentTeamMailboxLifecycleApplication = " TeamMailboxLifecycleApplication Role Assigned"
-        $Script:tdManagementRoleAssignmentTeamMailboxLifecycleApplicationColor = "green"
-    } else {
-        Write-Host -ForegroundColor Red "  TeamMailboxLifecycleApplication Role not present for the Exchange Online-ApplicationAccount"
-        $Script:tdManagementRoleAssignmentTeamMailboxLifecycleApplication = " TeamMailboxLifecycleApplication Role Not Assigned"
-        $Script:tdManagementRoleAssignmentTeamMailboxLifecycleApplicationColor = "red"
-    }
-    if ($ManagementRoleAssignment.Role -like "*MailboxSearchApplication*" ) {
-        Write-Host -ForegroundColor Green "  MailboxSearchApplication Role Assigned"
-        $Script:tdManagementRoleMailboxSearchApplication = " MailboxSearchApplication Role Assigned"
-        $Script:tdManagementRoleMailboxSearchApplicationColor = "green"
-    } else {
-        Write-Host -ForegroundColor Red "  MailboxSearchApplication Role not present for the Exchange Online-ApplicationAccount"
-        $Script:tdManagementRoleMailboxSearchApplication = " MailboxSearchApplication Role Not Assigned"
-        $Script:tdManagementRoleMailboxSearchApplicationColor = "red"
-    }
-    if ($ManagementRoleAssignment.Role -like "*MeetingGraphApplication*" ) {
-        Write-Host -ForegroundColor Green "  MeetingGraphApplication Role Assigned"
-        $Script:tdManagementRoleMeetingGraphApplication = " MeetingGraphApplication Role Assigned"
-        $Script:tdManagementRoleMeetingGraphApplicationColor = "green"
-    } else {
-        Write-Host -ForegroundColor Red "  MeetingGraphApplication Role not present for the Exchange Online-ApplicationAccount"
-        $Script:tdManagementRoleMeetingGraphApplication = " MeetingGraphApplication Role Not Assigned"
-        $Script:tdManagementRoleMeetingGraphApplicationColor = "red"
-    }
-    $Script:tdManagementRoleMeetingGraphApplication = " MailboxSearchApplication Role Assigned"
-    $Script:tdManagementRoleMeetingGraphApplicationColor = "green"
-    ManagementRoleAssignmentCheckHtml
+
+    $assignments | Format-Table -Property Name, Role -AutoSize | Out-Host
+    $expectedRoles = @(
+        "UserApplication", "ArchiveApplication", "LegalHoldApplication", "Mailbox Search",
+        "TeamMailboxLifecycleApplication", "MailboxSearchApplication", "MeetingGraphApplication"
+    )
+    $findings = @(
+        [PSCustomObject]@{ Name = "Role assignee"; Status = "Pass"; Details = "Read role assignments for '$RoleAssignee'." }
+        foreach ($role in $expectedRoles) {
+            $assigned = $assignments.Role -like "*$role*"
+            $status = if ($assigned) { "Pass" } else { "Fail" }
+            $details = if ($assigned) { "Role assigned." } else { "Role not found in the returned assignments." }
+            [PSCustomObject]@{ Name = $role; Status = $status; Details = $details }
+        }
+    )
+    Write-FreeBusyOAuthFindings -Title $title -Findings $findings
 }
+
 function AuthConfigCheck {
     Write-Host -ForegroundColor Green " Get-AuthConfig | Select *Thumbprint, ServiceName, Realm, Name"
     PrintDynamicWidthLine
@@ -416,6 +463,7 @@ function CurrentCertificateThumbprintCheck {
     CurrentCertificateThumbprintCheckHtml
 }
 function OAuthConnectivityCheck {
+    $Script:OAuthConnectivityAppId = "Not identified in the EWS test detail."
     Write-Host -ForegroundColor Green " Test-OAuthConnectivity -Service EWS -TarGetUri https://outlook.office365.com/EWS/Exchange.asmx -Mailbox $Script:UserOnPrem"
     PrintDynamicWidthLine
     $Script:OAuthConnectivity = Test-OAuthConnectivity -Service EWS -TarGetUri https://outlook.office365.com/EWS/Exchange.asmx -Mailbox $Script:UserOnPrem
@@ -441,6 +489,22 @@ function OAuthConnectivityCheck {
         $Script:OAuthConnectivityResultType = " <div>OAuth Test was completed with Error.</div><div>Please rerun Test-OAuthConnectivity -Service EWS -TarGetUri https://outlook.office365.com/EWS/Exchange.asmx -Mailbox <On Premises Mailbox> | fl to confirm the test failure</div>"
         $Script:OAuthConnectivityResultTypeColor = "red"
     }
+    if ($Script:OAuthConnectivity.Detail.FullId -match "L:(?<appId>[0-9a-fA-F-]{36})-AS:") {
+        $usedAppId = $matches["appId"]
+        $Script:OAuthConnectivityAppId = "EWS test used application $usedAppId."
+        if ($null -ne $Script:HybridGraphAssessment.AuthServer -and
+            $usedAppId -ne $Script:HybridGraphAssessment.AuthServer.ApplicationIdentifier) {
+            $Script:OAuthConnectivityAppId += " This does not match the selected dedicated application."
+            $Script:OAuthConnectivityResultTypeColor = "red"
+        }
+    }
+    if ($Script:HybridGraphAssessment.GraphRouting.State -eq "Enabled" -and
+        $Script:OAuthConnectivityResultTypeColor -eq "red") {
+        $Script:OAuthConnectivityResultTypeColor = "yellow"
+        $Script:OAuthConnectivityResultType += " Graph routing is enabled. This EWS result is not a Graph availability verdict; EWS permissions may intentionally be absent."
+    }
+    Write-Host -ForegroundColor $Script:OAuthConnectivityResultTypeColor $Script:OAuthConnectivityAppId
+    Write-Host " This test targets EWS, not Microsoft Graph. See the separate Graph availability probe result."
     Write-Host -ForegroundColor Green " Reference: "
     Write-Host -ForegroundColor White " Configure OAuth authentication between Exchange and Exchange Online organizations"
     Write-Host -ForegroundColor Yellow " https://technet.microsoft.com/en-us/library/dn594521(v=exchg.150).aspx"
