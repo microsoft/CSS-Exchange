@@ -80,7 +80,7 @@ Restore the old keys from a backup (they become valid again; use this only to ro
 | 0 | Done and verified, or `-Check` found nothing to report. |
 | 1 | Failed, or the run was interrupted after keys may have been changed. `-Check` also returns 1 when the last reset did not complete successfully, a restore of old keys was started, or the record is not the record of the last run on this server. The output names the reason. |
 | 2 | Done, but the new Data Protection key has not been created yet. This is not an error: the old keys are already deleted and can no longer be used. The new Data Protection key is created the first time an Exchange application needs one; on servers where nobody uses EAC for a while, `-Check` can return 2 for a long time. To confirm the reset sooner, sign in to EAC with an administrator whose mailbox is on this server, then run `-Check`. |
-| 3 | Stopped before any change (including `-WhatIf`, a declined confirmation or a script update), or `-Check` found something that would stop a reset of the recorded scope (explicit keys, an Exchange application with a separate key, a shared key folder or unexpected files in it). Without a recorded reset these are only reported as warnings. |
+| 3 | Stopped before any change (including `-WhatIf`, a declined confirmation, a script update or a server without the Mailbox role), or `-Check` found something that would stop a reset of the recorded scope (explicit keys, an Exchange application with a separate key, a shared key folder or unexpected files in it). Without a recorded reset these are only reported as warnings. |
 | 4 | `-Check` found no record of a reset on this server, so nothing was verified. |
 
 ## Troubleshooting
@@ -100,6 +100,7 @@ The last line of every run shows the exit code and the path of the debug log. On
 | `The folder '...' exists, but it can be accessed by accounts other than SYSTEM and Administrators` or `The folder '...' is a link` | Use another `-BackupPath` or `-StatePath`, or restrict the folder. |
 | `curl.exe was not found` | Install .NET Framework 4.7.2 or later. |
 | `The script was updated` | Run the script again. |
+| `This is not an Exchange Mailbox server` | Nothing to do on this server. Servers with only the management tools and Edge Transport servers have no Exchange web applications whose keys need to be replaced. |
 
 `-WhatIf` and a declined confirmation also return 3.
 

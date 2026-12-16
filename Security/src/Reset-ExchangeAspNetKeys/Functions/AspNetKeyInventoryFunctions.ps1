@@ -1,7 +1,7 @@
 ﻿# Copyright (c) Microsoft Corporation.
 # Licensed under the MIT License.
 
-. $PSScriptRoot\Get-SafeErrorText.ps1
+. $PSScriptRoot\ErrorTextFunctions.ps1
 
 <#
 .DESCRIPTION

@@ -3,7 +3,7 @@
 
 BeforeAll {
     $Script:parentPath = Split-Path -Parent $PSScriptRoot
-    . $Script:parentPath\Invoke-AspNetKeyAction.ps1
+    . $Script:parentPath\AspNetKeyActionFunctions.ps1
 }
 
 Describe "Get-AspNetKeyCategory" {
@@ -226,7 +226,10 @@ Describe "Get-DataProtectionKeyRecord" {
             @{ Name = "lower-case"; Xml = (Get-TestKeyXml -Id "14141414-1414-1414-1414-141414141414").Replace("AES_256_CBC", "aes_256_cbc"); Usable = $false },
             @{ Name = "gcm"; Xml = (Get-TestKeyXml -Id "15151515-1515-1515-1515-151515151515").Replace('AES_256_CBC" /><validation algorithm="HMACSHA256" />', 'AES_256_GCM" />'); Usable = $true },
             @{ Name = "cng-cbc"; Xml = (Get-TestKeyXml -Id "16161616-1616-1616-1616-161616161616" -Deserializer "Microsoft.AspNetCore.DataProtection.AuthenticatedEncryption.ConfigurationModel.CngCbcAuthenticatedEncryptorDescriptorDeserializer, Microsoft.AspNetCore.DataProtection").Replace('<encryption algorithm="AES_256_CBC" /><validation algorithm="HMACSHA256" />', '<encryption algorithm="AES" keyLength="256" /><hash algorithm="SHA256" />'); Usable = $true },
-            @{ Name = "cng-cbc-no-hash"; Xml = (Get-TestKeyXml -Id "17171717-1717-1717-1717-171717171717" -Deserializer "Microsoft.AspNetCore.DataProtection.AuthenticatedEncryption.ConfigurationModel.CngCbcAuthenticatedEncryptorDescriptorDeserializer, Microsoft.AspNetCore.DataProtection").Replace('<encryption algorithm="AES_256_CBC" /><validation algorithm="HMACSHA256" />', '<encryption algorithm="AES" keyLength="256" />'); Usable = $false }
+            @{ Name = "cng-cbc-no-hash"; Xml = (Get-TestKeyXml -Id "17171717-1717-1717-1717-171717171717" -Deserializer "Microsoft.AspNetCore.DataProtection.AuthenticatedEncryption.ConfigurationModel.CngCbcAuthenticatedEncryptorDescriptorDeserializer, Microsoft.AspNetCore.DataProtection").Replace('<encryption algorithm="AES_256_CBC" /><validation algorithm="HMACSHA256" />', '<encryption algorithm="AES" keyLength="256" />'); Usable = $false },
+            @{ Name = "cng-cbc-aes-key-length-1"; Xml = (Get-TestKeyXml -Id "18181818-1818-1818-1818-181818181818" -Deserializer "Microsoft.AspNetCore.DataProtection.AuthenticatedEncryption.ConfigurationModel.CngCbcAuthenticatedEncryptorDescriptorDeserializer, Microsoft.AspNetCore.DataProtection").Replace('<encryption algorithm="AES_256_CBC" /><validation algorithm="HMACSHA256" />', '<encryption algorithm="AES" keyLength="1" /><hash algorithm="SHA256" />'); Usable = $false },
+            @{ Name = "managed-aes-key-length-64"; Xml = (Get-TestKeyXml -Id "19191919-1919-1919-1919-191919191919" -Deserializer "Microsoft.AspNetCore.DataProtection.AuthenticatedEncryption.ConfigurationModel.ManagedAuthenticatedEncryptorDescriptorDeserializer, Microsoft.AspNetCore.DataProtection").Replace('<encryption algorithm="AES_256_CBC" /><validation algorithm="HMACSHA256" />', '<encryption algorithm="System.Security.Cryptography.Aes" keyLength="64" /><validation algorithm="System.Security.Cryptography.HMACSHA256" />'); Usable = $false },
+            @{ Name = "managed-aes-key-length-192"; Xml = (Get-TestKeyXml -Id "1a1a1a1a-1a1a-1a1a-1a1a-1a1a1a1a1a1a" -Deserializer "Microsoft.AspNetCore.DataProtection.AuthenticatedEncryption.ConfigurationModel.ManagedAuthenticatedEncryptorDescriptorDeserializer, Microsoft.AspNetCore.DataProtection").Replace('<encryption algorithm="AES_256_CBC" /><validation algorithm="HMACSHA256" />', '<encryption algorithm="System.Security.Cryptography.Aes" keyLength="192" /><validation algorithm="System.Security.Cryptography.HMACSHA256" />'); Usable = $true }
         )
         foreach ($case in $cases) {
             $file = Join-Path $TestDrive "key-$($case.Name).xml"
@@ -1457,6 +1460,8 @@ Describe "Get-DataProtectionKeyRecord secret structure and types" {
         @{ Case = "a decryptor type that differs in case"; Secret = '<encryptedSecret xmlns="http://schemas.asp.net/2015/03/dataProtection" decryptorType="Microsoft.AspNetCore.DataProtection.XmlEncryption.DPAPIXmlDecryptor, Microsoft.AspNetCore.DataProtection"><encryptedKey xmlns=""><value>AAAA</value></encryptedKey></encryptedSecret>' }
         @{ Case = "a descriptor type in another assembly"; Secret = "dpapi"; Deserializer = "Microsoft.AspNetCore.DataProtection.AuthenticatedEncryption.ConfigurationModel.AuthenticatedEncryptorDescriptorDeserializer, Missing.Assembly" }
         @{ Case = "a descriptor type that differs in case"; Secret = "dpapi"; Deserializer = "Microsoft.AspNetCore.DataProtection.AuthenticatedEncryption.ConfigurationModel.AuthenticatedEncryptorDescriptorDeSerializer, Microsoft.AspNetCore.DataProtection" }
+        @{ Case = "a decryptor with a malformed assembly version"; Secret = '<encryptedSecret xmlns="http://schemas.asp.net/2015/03/dataProtection" decryptorType="Microsoft.AspNetCore.DataProtection.XmlEncryption.DpapiXmlDecryptor, Microsoft.AspNetCore.DataProtection, Version=not-a-version"><encryptedKey xmlns=""><value>AAAA</value></encryptedKey></encryptedSecret>' }
+        @{ Case = "a descriptor type with a malformed assembly version"; Secret = "dpapi"; Deserializer = "Microsoft.AspNetCore.DataProtection.AuthenticatedEncryption.ConfigurationModel.AuthenticatedEncryptorDescriptorDeserializer, Microsoft.AspNetCore.DataProtection, Version=not-a-version" }
     ) {
         param($Case, $Secret, $Deserializer)
         if ($Secret -eq "dpapi") { $Secret = $Script:dpapi }

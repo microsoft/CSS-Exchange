@@ -1,7 +1,7 @@
 ﻿# Copyright (c) Microsoft Corporation.
 # Licensed under the MIT License.
 
-. $PSScriptRoot\Get-SafeErrorText.ps1
+. $PSScriptRoot\ErrorTextFunctions.ps1
 
 $Script:DataProtectionKeyFolder = Join-Path $env:windir "System32\config\SystemProfile\AppData\Local\ASP.NET\DataProtection-Keys"
 $Script:DataProtectionRegistryKeyStore = "HKLM:\SOFTWARE\Microsoft\ASP.NET\4.0.30319.0\AutoGenKeys\S-1-5-18\DataProtection"
@@ -70,8 +70,8 @@ $Script:DataProtectionDecryptorType = @(
 <#
 .DESCRIPTION
     Returns $true if a deserializerType or decryptorType value names one of the given types as ASP.NET resolves it:
-    the type name is case-sensitive, and the assembly, if given, must be Microsoft.AspNetCore.DataProtection (any
-    version).
+    the type name is case-sensitive, and the assembly, if given, must be a valid assembly identity of
+    Microsoft.AspNetCore.DataProtection (any version).
 #>
 function Test-DataProtectionTypeName {
     [CmdletBinding()]
@@ -83,12 +83,21 @@ function Test-DataProtectionTypeName {
         [string[]]$Allowed
     )
 
-    $parts = $Value.Split(",")
+    $parts = $Value.Split(",", 2)
     if ($Allowed -cnotcontains $parts[0].Trim()) {
         return $false
     }
 
-    return ($parts.Count -eq 1 -or $parts[1].Trim() -eq "Microsoft.AspNetCore.DataProtection")
+    if ($parts.Count -eq 1) {
+        return $true
+    }
+
+    # Data Protection cannot resolve a malformed identity, for example "Version=not-a-version".
+    try {
+        return ((New-Object System.Reflection.AssemblyName($parts[1].Trim())).Name -eq "Microsoft.AspNetCore.DataProtection")
+    } catch {
+        return $false
+    }
 }
 
 <#
@@ -217,6 +226,12 @@ function Test-DataProtectionDescriptorAlgorithm {
     }
     $keyLength = 0
     $hasKeyLength = [int]::TryParse((& $value "encryption" "keyLength"), [ref]$keyLength) -and $keyLength -gt 0
+    # AES supports only 128-, 192- and 256-bit keys (CNG algorithm "AES", or a managed Aes type).
+    $encryptionName = (& $value "encryption" "algorithm").Split(",")[0].Trim()
+    if ($hasKeyLength -and $encryptionName -match '^(AES|(.*\.)?Aes(CryptoServiceProvider|Managed|Cng)?)$' -and $keyLength -notin 128, 192, 256) {
+        return $false
+    }
+
     switch ($DeserializerType.Split(".")[-1]) {
         "AuthenticatedEncryptorDescriptorDeserializer" {
             $encryption = & $value "encryption" "algorithm"
