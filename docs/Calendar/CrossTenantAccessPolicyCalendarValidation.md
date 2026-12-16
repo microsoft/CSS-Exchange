@@ -2,11 +2,23 @@
 
 Download the latest release: [CrossTenantAccessPolicyCalendarValidation.ps1](https://github.com/microsoft/CSS-Exchange/releases/latest/download/CrossTenantAccessPolicyCalendarValidation.ps1)
 
-Assesses whether Organization Relationships, Availability Address Spaces, and Sharing Policies can migrate to
-[Microsoft 365 Cross-Tenant Access Policy (XTAP)](https://learn.microsoft.com/exchange/sharing/migrate-to-m365-xtap).
-It explains eligibility and can generate commands for migration, testing, rollback, and cleanup.
+Lets you check whether your Organization Relationships, Availability Address Spaces, and Sharing Policies
+can migrate to
+[Microsoft 365 Cross-Tenant Access Policy (XTAP)](https://learn.microsoft.com/exchange/sharing/migrate-to-m365-xtap),
+without opening a support case. It explains eligibility in plain language and can generate ready-to-review commands
+for migration, testing, rollback, and cleanup, so your admins can plan and complete the migration on their own schedule.
 
-The script is read-only. Configuration changes occur only when you review and run the generated scripts.
+This script only gathers information and optionally creates upgrade scripts. You stay in control: configuration changes occur only when you review and run the generated scripts.
+
+## Self-serve workflow
+
+1. **Assess** - Run the script with no extra switches to see what is eligible and why.
+2. **Generate** - Rerun with `-GenerateCommandScripts`, or replay saved data with `-ImportData <bundle> -GenerateCommandScripts`, to get the scripts.
+3. **Migrate** - Review and run Part 2 to create the XTAP policies.
+4. **Test** - Verify sharing works, then run Part 3 to disable the legacy settings for testing. Test again after Part 3, because legacy settings take precedence over XTAP and a check before disabling can succeed even if XTAP is broken.
+5. **Finish or roll back** - If the retest fails, use the rollback script. Review Part 4 and clean up only after the retest succeeds.
+
+Each step is saved to a results folder you can keep, share with your team, and replay offline at any time.
 
 ## Prerequisites
 
@@ -38,7 +50,7 @@ Set-Location -LiteralPath 'C:\Path\To\Script'
 # Generate commands from the same previously collected data
 .\CrossTenantAccessPolicyCalendarValidation.ps1 -ImportData '.\BeforeMigration_CrossTenantAccessPolicyCalendarValidation_Data.json' -GenerateCommandScripts
 
-# For MS Support to replay data:
+# To replay data:
 # Copy this script and the JSON bundle into one folder, then run from that folder:
 .\CrossTenantAccessPolicyCalendarValidation.ps1 -ImportData '.\BeforeMigration_CrossTenantAccessPolicyCalendarValidation_Data.json'
 ```
