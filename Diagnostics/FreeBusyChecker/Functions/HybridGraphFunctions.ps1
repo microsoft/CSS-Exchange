@@ -619,8 +619,8 @@ function Invoke-FreeBusyGraphAvailability {
         $start = [DateTime]::UtcNow
         $requestBody = @{
             schedules                = @($GraphMailbox)
-            startTime                = @{ dateTime = $start.ToString("yyyy-MM-ddTHH:mm:ss"); timeZone = "UTC" }
-            endTime                  = @{ dateTime = $start.AddHours(1).ToString("yyyy-MM-ddTHH:mm:ss"); timeZone = "UTC" }
+            startTime                = @{ dateTime = $start.ToString("yyyy-MM-ddTHH:mm:ss", [System.Globalization.CultureInfo]::InvariantCulture); timeZone = "UTC" }
+            endTime                  = @{ dateTime = $start.AddHours(1).ToString("yyyy-MM-ddTHH:mm:ss", [System.Globalization.CultureInfo]::InvariantCulture); timeZone = "UTC" }
             availabilityViewInterval = 30
         } | ConvertTo-Json -Depth 4
         $requestParams = @{
