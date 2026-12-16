@@ -13,10 +13,10 @@ This script only gathers information and optionally creates upgrade scripts. You
 ## Self-serve workflow
 
 1. **Assess** - Run the script with no extra switches to see what is eligible and why.
-2. **Generate** - Rerun with `-GenerateCommandScripts` (or replay saved data with `-ImportData`) to get the scripts.
+2. **Generate** - Rerun with `-GenerateCommandScripts`, or replay saved data with `-ImportData <bundle> -GenerateCommandScripts`, to get the scripts.
 3. **Migrate** - Review and run Part 2 to create the XTAP policies.
-4. **Test** - Verify sharing works, then run Part 3 to disable the legacy settings for testing.
-5. **Finish or roll back** - Use the rollback script if anything is wrong, or review Part 4 to clean up after successful testing.
+4. **Test** - Verify sharing works, then run Part 3 to disable the legacy settings for testing. Test again after Part 3, because legacy settings take precedence over XTAP and a check before disabling can succeed even if XTAP is broken.
+5. **Finish or roll back** - If the retest fails, use the rollback script. Review Part 4 and clean up only after the retest succeeds.
 
 Each step is saved to a results folder you can keep, share with your team, and replay offline at any time.
 
