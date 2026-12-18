@@ -79,7 +79,7 @@ Restore the old keys from a backup (they become valid again; use this only to ro
 |---|---|
 | 0 | Done and verified, or `-Check` found nothing to report. |
 | 1 | Failed, or the run was interrupted after keys may have been changed. `-Check` also returns 1 when the last reset did not complete successfully, a restore of old keys was started, or the record is not the record of the last run on this server. The output names the reason. |
-| 2 | Done, but the new Data Protection key has not been created yet. This is not an error: the old keys are already deleted and can no longer be used. The new Data Protection key is created the first time an Exchange application needs one; on servers where nobody uses EAC for a while, `-Check` can return 2 for a long time. To confirm the reset sooner, sign in to EAC with an administrator whose mailbox is on this server, then run `-Check`. |
+| 2 | Done, but the new Data Protection key has not been created yet. This is not an error: the old keys are already deleted and can no longer be used. The new Data Protection key is created the first time an Exchange application needs one; on servers where nobody uses EAC for a while, `-Check` can return 2 for a long time. To confirm the reset sooner, sign in to EAC with an administrator whose mailbox is on this server, then run `-Check`. See [Frequently asked questions](#frequently-asked-questions). |
 | 3 | Stopped before any change (including `-WhatIf`, a declined confirmation, a script update or a server without the Mailbox role), or `-Check` found something that would stop a reset of the recorded scope (explicit keys, an Exchange application with a separate key, a shared key folder or unexpected files in it). Without a recorded reset these are only reported as warnings. |
 | 4 | `-Check` found no record of a reset on this server, so nothing was verified. |
 
@@ -156,7 +156,14 @@ Exchange cumulative updates and security updates replace the Exchange `web.confi
 
 **`-Check` still returns 2 after the reset. Is the server OK?**
 
-Yes. The old keys are deleted and can no longer be used; only the new Data Protection key has not been created yet. It is created the first time an Exchange application on this server needs one, so there is no fixed time, and `-Check` can return 2 for a long time on a server where nobody uses EAC. Signing in to EAC creates the key only on the server that hosts the administrator's mailbox, because EAC runs there. If all mailboxes are in Exchange Online, or the administrator's mailbox is on another server, you do not need to sign in to EAC: leave the server as it is.
+Yes. Exit code 2 means the reset is complete: the old keys are deleted and can no longer be used. Only the new Data Protection key has not been created yet, and nothing else needs to be done.
+
+Data Protection creates a new key by itself the first time an application on the server protects data with it. There is no fixed time, and the script cannot create the key in advance. Which Exchange applications use Data Protection depends on the Exchange build (`-Check` lists them):
+
+- Exchange Server SE RTM: only EAC on the back end (`Exchange Back End/ecp`). EAC runs on the server that hosts the signed-in administrator's mailbox, so the key is created when such an administrator signs in to EAC on this server.
+- Exchange Server SE CU1 and later: also Outlook on the web, EWS, ActiveSync, Autodiscover and the other front-end applications, so the key is usually created soon after clients connect again.
+
+On a server without local mailboxes (for example, one used only for SMTP relay or recipient management), or where all mailboxes are in Exchange Online, the key may not be created for a long time, or at all. This is expected. Mail flow and SMTP relay do not use these keys, and the server can stay in production. Do not create mailboxes or change the configuration only to create the key. If you want to confirm the reset sooner on a server that hosts mailboxes, sign in to EAC with an administrator whose mailbox is on that server, then run `-Check`.
 
 **`-Check` lists several Data Protection key files, and most of them are expired. Are these keys of different applications?**
 
