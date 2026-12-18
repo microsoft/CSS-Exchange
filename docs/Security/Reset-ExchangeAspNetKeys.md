@@ -156,7 +156,7 @@ Exchange cumulative updates and security updates replace the Exchange `web.confi
 
 **`-Check` still returns 2 after the reset. Is the server OK?**
 
-Yes. Exit code 2 means the reset is complete: the old keys are deleted and can no longer be used. Only the new Data Protection key has not been created yet, and nothing else needs to be done.
+Yes. Exit code 2 means the reset is complete: the old keys are deleted and can no longer be used, but there is no usable new Data Protection key yet. Usually none has been created yet, and nothing else needs to be done. If `-Check` lists a key created after the reset as expired or revoked, follow the warning in its output.
 
 Data Protection creates a new key by itself the first time an application on the server protects data with it. There is no fixed time, and the script cannot create the key in advance. Which Exchange applications use Data Protection depends on the Exchange build (`-Check` lists them):
 
@@ -167,7 +167,7 @@ On a server without local mailboxes (for example, one used only for SMTP relay o
 
 **`-Check` lists several Data Protection key files, and most of them are expired. Are these keys of different applications?**
 
-No. All Exchange applications that use Data Protection share one key ring in the SYSTEM profile. Data Protection creates a new key about every 90 days and keeps the older keys, also after they expire, so that data protected with them can still be read. A reset deletes all of them at once; you do not need to renew them one by one.
+No. All Exchange applications that use Data Protection share one key ring in the SYSTEM profile. Data Protection creates a new key about every 90 days and keeps the older keys, also after they expire, so that data protected with them can still be read. A reset with the default scope (`All`) or `-Scope DataProtection` deletes all of them at once; `-Scope MachineKey` leaves them unchanged. You do not need to renew them one by one.
 
 **I cannot open the debug log.**
 
