@@ -191,9 +191,7 @@ begin {
             throw "Exchange Server is not installed on this computer."
         }
 
-        $roles = @(Get-ChildItem -Path "HKLM:\SOFTWARE\Microsoft\ExchangeServer\v15" -ErrorAction SilentlyContinue |
-                Where-Object { $_.PSChildName -like "*Role" } |
-                ForEach-Object { $_.PSChildName })
+        $roles = @(Get-ExchangeServerRole)
         if ($roles -notcontains "MailboxRole") {
             # Management tools and Edge Transport servers have no Exchange web applications: stopped before any change.
             Write-Host "This is not an Exchange Mailbox server. There is nothing to do. Nothing was changed." -ForegroundColor Yellow

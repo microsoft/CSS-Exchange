@@ -1126,6 +1126,23 @@ Describe "Test-ExchangeServerSeBuild" {
     }
 }
 
+Describe "Get-ExchangeServerRole" {
+    It "Returns only the role keys" {
+        New-Item -Path "TestRegistry:\v15\MailboxRole" -Force | Out-Null
+        New-Item -Path "TestRegistry:\v15\AdminToolsRole" -Force | Out-Null
+        New-Item -Path "TestRegistry:\v15\Setup" -Force | Out-Null
+        $roles = Get-ExchangeServerRole -Path "TestRegistry:\v15"
+        $roles | Should -Contain "MailboxRole"
+        $roles | Should -Contain "AdminToolsRole"
+        $roles | Should -Not -Contain "Setup"
+    }
+
+    It "Throws when the registry key cannot be read, instead of returning no roles" {
+        Mock Get-ChildItem { Write-Error "Requested registry access is not allowed." }
+        { Get-ExchangeServerRole -Path "TestRegistry:\v15" } | Should -Throw "*not allowed*"
+    }
+}
+
 Describe "LoopbackRequestV2" {
     BeforeAll {
         Add-LoopbackRequestType

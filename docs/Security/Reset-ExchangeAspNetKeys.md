@@ -151,3 +151,17 @@ SkipVersionCheck | Skips the automatic version check and script update.
 ## After an Exchange update
 
 Exchange cumulative updates and security updates replace the Exchange `web.config` files. Because the script keeps `AutoGenerate,IsolateApps` and replaces the machine-wide key itself, an update does not bring the old key back. Run `-Check` after an update; it reports explicit keys if any were added.
+
+## Frequently asked questions
+
+**`-Check` still returns 2 after the reset. Is the server OK?**
+
+Yes. The old keys are deleted and can no longer be used; only the new Data Protection key has not been created yet. It is created the first time an Exchange application on this server needs one, so there is no fixed time, and `-Check` can return 2 for a long time on a server where nobody uses EAC. Signing in to EAC creates the key only on the server that hosts the administrator's mailbox, because EAC runs there. If all mailboxes are in Exchange Online, or the administrator's mailbox is on another server, you do not need to sign in to EAC: leave the server as it is.
+
+**`-Check` lists several Data Protection key files, and most of them are expired. Are these keys of different applications?**
+
+No. All Exchange applications that use Data Protection share one key ring in the SYSTEM profile. Data Protection creates a new key about every 90 days and keeps the older keys, also after they expire, so that data protected with them can still be read. A reset deletes all of them at once; you do not need to renew them one by one.
+
+**I cannot open the debug log.**
+
+This is by design: only SYSTEM and Administrators can read it. With User Account Control, a normal window does not use administrator rights, even for an administrator. Do not change the permissions of the file; open it from an elevated session, for example `notepad.exe <path of the log>` in Windows PowerShell started with Run as administrator.
