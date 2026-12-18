@@ -79,8 +79,8 @@ Restore the old keys from a backup (they become valid again; use this only to ro
 |---|---|
 | 0 | Done and verified, or `-Check` found nothing to report. |
 | 1 | Failed, or the run was interrupted after keys may have been changed. `-Check` also returns 1 when the last reset did not complete successfully, a restore of old keys was started, or the record is not the record of the last run on this server. The output names the reason. |
-| 2 | Done, but the new Data Protection key has not been created yet. This is not an error: the old keys are already deleted and can no longer be used. The new Data Protection key is created the first time an Exchange application needs one; on servers where nobody uses EAC for a while, `-Check` can return 2 for a long time. To confirm the reset sooner, sign in to EAC with an administrator whose mailbox is on this server, then run `-Check`. |
-| 3 | Stopped before any change (including `-WhatIf`, a declined confirmation or a script update), or `-Check` found something that would stop a reset of the recorded scope (explicit keys, an Exchange application with a separate key, a shared key folder or unexpected files in it). Without a recorded reset these are only reported as warnings. |
+| 2 | Done, but the new Data Protection key has not been created yet. This is not an error: the old keys are already deleted and can no longer be used. The new Data Protection key is created the first time an Exchange application needs one; on servers where nobody uses EAC for a while, `-Check` can return 2 for a long time. To confirm the reset sooner, sign in to EAC with an administrator whose mailbox is on this server, then run `-Check`. See [Frequently asked questions](#frequently-asked-questions). |
+| 3 | Stopped before any change (including `-WhatIf`, a declined confirmation, a script update or a server without the Mailbox role), or `-Check` found something that would stop a reset of the recorded scope (explicit keys, an Exchange application with a separate key, a shared key folder or unexpected files in it). Without a recorded reset these are only reported as warnings. |
 | 4 | `-Check` found no record of a reset on this server, so nothing was verified. |
 
 ## Troubleshooting
@@ -100,6 +100,7 @@ The last line of every run shows the exit code and the path of the debug log. On
 | `The folder '...' exists, but it can be accessed by accounts other than SYSTEM and Administrators` or `The folder '...' is a link` | Use another `-BackupPath` or `-StatePath`, or restrict the folder. |
 | `curl.exe was not found` | Install .NET Framework 4.7.2 or later. |
 | `The script was updated` | Run the script again. |
+| `This is not an Exchange Mailbox server` | Nothing to do on this server. Servers with only the management tools and Edge Transport servers have no Exchange web applications whose keys need to be replaced. |
 
 `-WhatIf` and a declined confirmation also return 3.
 
@@ -150,3 +151,24 @@ SkipVersionCheck | Skips the automatic version check and script update.
 ## After an Exchange update
 
 Exchange cumulative updates and security updates replace the Exchange `web.config` files. Because the script keeps `AutoGenerate,IsolateApps` and replaces the machine-wide key itself, an update does not bring the old key back. Run `-Check` after an update; it reports explicit keys if any were added.
+
+## Frequently asked questions
+
+**`-Check` still returns 2 after the reset. Is the server OK?**
+
+Yes. Exit code 2 means the reset is complete: the old keys are deleted and can no longer be used, but there is no usable new Data Protection key yet. Usually none has been created yet, and nothing else needs to be done. If `-Check` lists a key created after the reset as expired or revoked, follow the warning in its output.
+
+Data Protection creates a new key by itself the first time an application on the server protects data with it. There is no fixed time, and the script cannot create the key in advance. Which Exchange applications use Data Protection depends on the Exchange build (`-Check` lists them):
+
+- Exchange Server SE RTM: only EAC on the back end (`Exchange Back End/ecp`). EAC runs on the server that hosts the signed-in administrator's mailbox, so the key is created when such an administrator signs in to EAC on this server.
+- Exchange Server SE CU1 and later: also Outlook on the web, EWS, ActiveSync, Autodiscover and the other front-end applications, so the key is usually created soon after clients connect again.
+
+On a server without local mailboxes (for example, one used only for SMTP relay or recipient management), or where all mailboxes are in Exchange Online, the key may not be created for a long time, or at all. This is expected. Mail flow and SMTP relay do not use these keys, and the server can stay in production. Do not create mailboxes or change the configuration only to create the key. If you want to confirm the reset sooner on a server that hosts mailboxes, sign in to EAC with an administrator whose mailbox is on that server, then run `-Check`.
+
+**`-Check` lists several Data Protection key files, and most of them are expired. Are these keys of different applications?**
+
+No. All Exchange applications that use Data Protection share one key ring in the SYSTEM profile. Data Protection creates a new key about every 90 days and keeps the older keys, also after they expire, so that data protected with them can still be read. A reset with the default scope (`All`) or `-Scope DataProtection` deletes all of them at once; `-Scope MachineKey` leaves them unchanged. You do not need to renew them one by one.
+
+**I cannot open the debug log.**
+
+This is by design: only SYSTEM and Administrators can read it. With User Account Control, a normal window does not use administrator rights, even for an administrator. Do not change the permissions of the file; open it from an elevated session, for example `notepad.exe <path of the log>` in Windows PowerShell started with Run as administrator.
