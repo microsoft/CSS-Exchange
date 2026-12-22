@@ -364,7 +364,9 @@ foreach ($extension in $extensionsList) {
 
 Write-Host "Access EICAR Files Finished"
 
-[int]$initialDiff = (New-TimeSpan -End $StartDate.AddMinutes($WaitingTimeForAVAnalysisInMinutes) -Start $StartDate).TotalSeconds
+# Start the countdown here, so that the earlier steps do not reduce the time AV has to react
+$AVWaitStartDate = Get-Date
+[int]$initialDiff = (New-TimeSpan -End $AVWaitStartDate.AddMinutes($WaitingTimeForAVAnalysisInMinutes) -Start $AVWaitStartDate).TotalSeconds
 $currentDiff = $initialDiff
 $firstExecution = $true
 $SuspiciousProcessList = New-Object Collections.Generic.List[string]
@@ -522,7 +524,7 @@ while ($currentDiff -gt 0) {
 
             Write-Verbose "Checking $($process.path) - PID: $($process.Id)"
             Write-Progress -Activity "Checking Exchange Processes" -CurrentOperation "$currentDiff More Seconds" -PercentComplete ((($initialDiff - $currentDiff) / $initialDiff) * 100) -Status " "
-            [int]$currentDiff = (New-TimeSpan -End $StartDate.AddMinutes($WaitingTimeForAVAnalysisInMinutes) -Start (Get-Date)).TotalSeconds
+            [int]$currentDiff = (New-TimeSpan -End $AVWaitStartDate.AddMinutes($WaitingTimeForAVAnalysisInMinutes) -Start (Get-Date)).TotalSeconds
 
             # Gather all modules
             [array]$ProcessModules = $process.modules
@@ -580,7 +582,7 @@ while ($currentDiff -gt 0) {
     } else {
         Start-Sleep -Seconds 1
         Write-Progress -Activity "Waiting for AV" -CurrentOperation "$currentDiff More Seconds" -PercentComplete ((($initialDiff - $currentDiff) / $initialDiff) * 100) -Status " "
-        [int]$currentDiff = (New-TimeSpan -End $StartDate.AddMinutes($WaitingTimeForAVAnalysisInMinutes) -Start (Get-Date)).TotalSeconds
+        [int]$currentDiff = (New-TimeSpan -End $AVWaitStartDate.AddMinutes($WaitingTimeForAVAnalysisInMinutes) -Start (Get-Date)).TotalSeconds
     }
 }
 Write-Host "Analyzed Exchange Processes"
