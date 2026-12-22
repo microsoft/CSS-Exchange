@@ -9,6 +9,7 @@
         06/16/2021 - Initial Release
         06/26/2023 - Added ability to scan processes
         02/10/2025 - Added AMSI detection
+        12/22/2026 - Added module check for non-Exchange processes (lsass, clussvc)
 
 .SYNOPSIS
 Uses EICAR files to verify that all Exchange paths that should be excluded from AV scanning are excluded.
@@ -30,6 +31,10 @@ Excludes known modules and reports all Non-Default modules.
 
 Non-Default modules should be reviewed to ensure they are expected.
 AV Modules loaded into Exchange Processes may indicate that AV Process Exclusions are NOT properly configured.
+
+Also checks non-Exchange processes that Exchange depends on (lsass.exe and clussvc.exe).
+Reports their modules whose company name is missing or is not Microsoft.
+This is not an exclusion check: do NOT add these processes to the AV exclusions because of this result.
 
 .PARAMETER Recurse
 Will test not just the root folders but all SubFolders.
@@ -79,6 +84,7 @@ param (
     [switch]$ScriptUpdateOnly
 )
 
+. $PSScriptRoot\Get-ProcessUnexpectedModule.ps1
 . $PSScriptRoot\..\..\Shared\Confirm-Administrator.ps1
 . $PSScriptRoot\..\..\Shared\Confirm-ExchangeShell.ps1
 . $PSScriptRoot\..\..\Shared\Get-ExchAVExclusions.ps1
@@ -160,6 +166,54 @@ if ( -not ( $($serverExchangeInstallDirectory.MsiProductMajor) -eq 15 -and `
 }
 
 $ExchangePath = $serverExchangeInstallDirectory.MsiInstallPath
+
+# cSpell:disable
+# CompanyName allow list
+$CompanyNameAllowList = New-Object Collections.Generic.List[string]
+$CompanyNameAllowList.Add("Microsoft Corporation")
+$CompanyNameAllowList.Add("Microsoft Corporation.")
+$CompanyNameAllowList.Add("Microsoft")
+$CompanyNameAllowList.Add("Microsoft Corp.")
+$CompanyNameAllowList.Add("Microsoft CoreXT")
+#$CompanyNameAllowList.Add("Microsoft Research Limited") #Only 2 modules
+
+$CompanyNameAllowList.Add("Корпорация Майкрософт")
+$CompanyNameAllowList.Add("Корпорація Майкрософт")
+$CompanyNameAllowList.Add("Корпорація Майкрософт (Microsoft Corporation)")
+$CompanyNameAllowList.Add("Корпорація Майкрософт (Microsoft Corporation)")
+$CompanyNameAllowList.Add("Microsoft  корпорациясы")
+$CompanyNameAllowList.Add("Корпорация Майкрософт.")
+# cSpell:enable
+
+# Non-Exchange processes that Exchange depends on. Use process names without .exe.
+# Do not move them to Get-ExchAVExclusionsProcess: Set-ExchAVExclusions would add them to the AV exclusions.
+$NonExchangeProcessList = @(
+    "lsass",  # Authentication and TLS
+    "clussvc" # Failover cluster used by DAG
+)
+
+# Runs before the Exchange shell is loaded, so that it still works when Exchange is unavailable
+Write-Host "Analyzing non-Exchange Processes"
+$NonExchangeResults = @(
+    foreach ($processName in $NonExchangeProcessList) {
+        $processResults = @(Get-ProcessUnexpectedModule -ProcessName $processName -CompanyNameAllowList $CompanyNameAllowList)
+        if ($processResults.Count -eq 0) {
+            Write-Host "$processName is not running. Skipped."
+        }
+        $processResults
+    }
+)
+foreach ($processResult in $NonExchangeResults) {
+    if (-not $processResult.Checked) {
+        Write-Warning "$($processResult.Process) was NOT checked for unexpected modules: $($processResult.Reason)"
+    } elseif ($processResult.Modules.Count -eq 0) {
+        Write-Host "No unexpected modules found in $($processResult.Process), based on the module company name"
+    } else {
+        foreach ($module in $processResult.Modules) {
+            Write-Host "[FAIL] - $module" -ForegroundColor Red
+        }
+    }
+}
 
 # Check Exchange Shell and Exchange installation
 $exchangeShell = Confirm-ExchangeShell
@@ -455,22 +509,6 @@ while ($currentDiff -gt 0) {
         $ModuleAllowList.Add("l3codecp.acm")
 
         # CompanyName allow list
-        $CompanyNameAllowList = New-Object Collections.Generic.List[string]
-        $CompanyNameAllowList.Add("Microsoft Corporation")
-        $CompanyNameAllowList.Add("Microsoft Corporation.")
-        $CompanyNameAllowList.Add("Microsoft")
-        $CompanyNameAllowList.Add("Microsoft Corp.")
-        $CompanyNameAllowList.Add("Microsoft CoreXT")
-        #$CompanyNameAllowList.Add("Microsoft Research Limited") #Only 2 modules
-
-        $CompanyNameAllowList.Add("Корпорация Майкрософт")
-        $CompanyNameAllowList.Add("Корпорація Майкрософт")
-        $CompanyNameAllowList.Add("Корпорація Майкрософт (Microsoft Corporation)")
-        $CompanyNameAllowList.Add("Корпорація Майкрософт (Microsoft Corporation)")
-        $CompanyNameAllowList.Add("Microsoft  корпорациясы")
-        $CompanyNameAllowList.Add("Корпорация Майкрософт.")
-
-        # CompanyName allow list
         $FIPCompanyNameAllowList = New-Object Collections.Generic.List[string]
         $FIPCompanyNameAllowList.Add("Oracle Corporation")
         $FIPCompanyNameAllowList.Add("Oracle Corp.")
@@ -643,7 +681,22 @@ if ($BadFolderList.count -gt 0 -or $BadExtensionList.Count -gt 0 -or $Suspicious
     }
     Write-Warning ("Review " + $OutputPath + " For the full list.")
 } else {
-    $CorrectExclusionsString = "`nAll EICAR files found; File Exclusions, Extensions Exclusions and Processes Exclusions (Did not find Non-Default modules loaded) appear to be set properly"
+    $CorrectExclusionsString = "`nAll EICAR files found; File Exclusions, Extensions Exclusions and Processes Exclusions (Did not find Non-Default modules loaded in Exchange processes) appear to be set properly"
     $CorrectExclusionsString | Out-File $OutputPath -Append
     Write-Host $CorrectExclusionsString
+}
+
+# Reported separately because AV exclusions are not the fix for modules loaded into these processes
+$NonExchangeNotChecked = @($NonExchangeResults | Where-Object { -not $_.Checked })
+$NonExchangeModules = @($NonExchangeResults | ForEach-Object { $_.Modules })
+if ($NonExchangeNotChecked.Count -gt 0) {
+    "`n[Non-Exchange Processes Not Checked]" | Out-File $OutputPath -Append
+    $NonExchangeNotChecked | ForEach-Object { "$($_.Process): $($_.Reason)" } | Out-File $OutputPath -Append
+    Write-Warning "$($NonExchangeNotChecked.Count) non-Exchange processes were NOT checked for unexpected modules. Review $OutputPath for the full list."
+}
+if ($NonExchangeModules.Count -gt 0) {
+    "`n[Unexpected Modules Loaded in Non-Exchange Processes]" | Out-File $OutputPath -Append
+    "The company name of these modules is missing or is not a known Microsoft name. Confirm that each module is expected. Do NOT add these processes to the AV exclusions because of this result." | Out-File $OutputPath -Append
+    $NonExchangeModules | Out-File $OutputPath -Append
+    Write-Host "[FAIL] - Found $($NonExchangeModules.Count) unexpected modules loaded into non-Exchange processes. Review $OutputPath for the full list." -ForegroundColor Red
 }
