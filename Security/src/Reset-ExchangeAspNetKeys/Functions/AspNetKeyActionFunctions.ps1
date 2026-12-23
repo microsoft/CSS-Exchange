@@ -83,6 +83,23 @@ function Test-ExchangeServerSeBuild {
     return $version -ge [System.Version]"15.2.2562"
 }
 
+<#
+.DESCRIPTION
+    Returns the names of the Exchange server roles registered on this server (for example MailboxRole). A registry
+    read error is terminating, so it is reported as a failure instead of an empty role list.
+#>
+function Get-ExchangeServerRole {
+    [CmdletBinding()]
+    [OutputType([string[]])]
+    param(
+        [string]$Path = "HKLM:\SOFTWARE\Microsoft\ExchangeServer\v15"
+    )
+
+    @(Get-ChildItem -Path $Path -ErrorAction Stop |
+            Where-Object { $_.PSChildName -like "*Role" } |
+            ForEach-Object { $_.PSChildName })
+}
+
 function Save-AspNetKeyJson {
     [CmdletBinding()]
     param(

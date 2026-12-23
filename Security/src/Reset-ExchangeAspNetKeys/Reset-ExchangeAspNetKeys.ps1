@@ -27,8 +27,8 @@
 
     Exit codes: 0 = done and verified, 1 = failed (also when a run is interrupted after it started to change
     anything), 2 = done but the new Data Protection key is not created yet (not an error: the old keys are
-    deleted; confirm later with -Check), 3 = stopped before any change
-    (also -WhatIf and after a script update), 4 = -Check found no record of a reset on this server. A run stopped
+    deleted; confirm later with -Check), 3 = stopped before any change (also -WhatIf, after a script update and
+    on a server without the Mailbox role), 4 = -Check found no record of a reset on this server. A run stopped
     with Ctrl+C may end with an exit code set by Windows instead. Run -Check afterwards: it returns 1 for a recorded reset that
     did not complete. A run stopped before the start record was written has not changed active keys or
     IIS (a backup may already exist); -Check then reports the previous record or none. A restore is recorded before
@@ -100,7 +100,7 @@ param(
 )
 
 begin {
-    . $PSScriptRoot\Functions\Invoke-AspNetKeyAction.ps1
+    . $PSScriptRoot\Functions\AspNetKeyActionFunctions.ps1
     . $PSScriptRoot\Functions\Test-AspNetKeyAdministrator.ps1
     . $PSScriptRoot\..\..\..\Shared\Get-ExSetupFileVersionInfo.ps1
     . $PSScriptRoot\..\..\..\Shared\GenericScriptStartLogging.ps1
@@ -191,11 +191,11 @@ begin {
             throw "Exchange Server is not installed on this computer."
         }
 
-        $roles = @(Get-ChildItem -Path "HKLM:\SOFTWARE\Microsoft\ExchangeServer\v15" -ErrorAction SilentlyContinue |
-                Where-Object { $_.PSChildName -like "*Role" } |
-                ForEach-Object { $_.PSChildName })
+        $roles = @(Get-ExchangeServerRole)
         if ($roles -notcontains "MailboxRole") {
-            throw "This is not an Exchange Mailbox server. There is nothing to do."
+            # Management tools and Edge Transport servers have no Exchange web applications: stopped before any change.
+            Write-Host "This is not an Exchange Mailbox server. There is nothing to do. Nothing was changed." -ForegroundColor Yellow
+            return
         }
 
         $exchangeBuild = (Get-ExSetupFileVersionInfo).FileVersion
