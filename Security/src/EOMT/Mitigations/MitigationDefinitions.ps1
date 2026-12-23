@@ -10,8 +10,9 @@
     Each CVE definition must return a PSCustomObject with these required properties:
 
     [string]   Id                 - The CVE identifier (e.g., "CVE-2022-41040")
-    [int]      Priority           - Lower number = higher priority. The lowest Priority CVE
+    [int]      Priority           - Higher number = higher priority. The highest Priority CVE
                                     is presented as the default selection when -CVE is not specified.
+                                    Values must be unique integers; gaps are allowed.
     [string]   Description        - Human-readable description of the vulnerability and mitigation
     [bool]     RequiresUrlRewrite - Whether the IIS URL Rewrite Module must be installed
     [string]   SiteName           - The IIS site where mitigations are applied (e.g., "Default Web Site")

@@ -140,10 +140,10 @@ begin {
 
     # Prompt for CVE selection if not provided via parameter
     if ([string]::IsNullOrEmpty($CVE)) {
-        # Load all definitions to get Priority, then sort by Priority (lowest = default)
+        # Load all definitions to get Priority, then sort by Priority (highest = default)
         $allDefinitions = $script:MitigationDefinitionMap.Keys | ForEach-Object {
             & $script:MitigationDefinitionMap[$_]
-        } | Sort-Object -Property Priority
+        } | Sort-Object -Property Priority -Descending
         $availableCVEs = @($allDefinitions.Id)
         $defaultCVE = $availableCVEs[0]
 

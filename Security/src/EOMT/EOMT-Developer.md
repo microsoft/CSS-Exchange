@@ -116,7 +116,7 @@ function Get-CVE20XX99999-MitigationDefinition {
 
     return [PSCustomObject]@{
         Id                     = "CVE-YYYY-NNNNN"
-        Priority               = 1
+        Priority               = 5
         Description            = "Short human-readable description"
         RequiresUrlRewrite     = $true
         SiteName               = "Default Web Site"
@@ -137,15 +137,18 @@ function Get-CVE20XX99999-MitigationDefinition {
 | Property | Type | Description |
 |----------|------|-------------|
 | `Id` | `string` | The CVE identifier, e.g., `"CVE-2022-41040"`. Must match the key used in the registry. |
-| `Priority` | `int` | Lower number = higher priority. `0` is the default selection in the interactive prompt. |
+| `Priority` | `int` | Higher number = higher priority. The highest value is the default selection in the interactive prompt. Values must be unique; gaps are allowed. |
 | `Description` | `string` | Human-readable description shown in prompts and logs. |
 | `RequiresUrlRewrite` | `bool` | Set to `$true` if the mitigation needs the IIS URL Rewrite Module. The framework will auto-install it if missing. |
 | `SiteName` | `string` | The IIS site name, e.g., `"Default Web Site"`. Used in prerequisite checks. |
 | `TestVulnerable` | `ScriptBlock` | Returns a `@{ MitigationApplied = [bool]; CodeFixApplied = [bool]; DisabledRules = [array]; RuleNameMatch = [bool] }` hashtable. `MitigationApplied` is `$true` only when a rule exists **and** is enabled. `CodeFixApplied` indicates whether the Exchange security update is installed. `DisabledRules` is an array of `@{ Filter; PSPath }` objects for rules that match the expected behavior but are disabled; empty array (`@()`) when none. `RuleNameMatch` is `$true` when our expected rule name exists but its behavior doesn't match (name conflict). Should `throw` on unrecoverable errors. See [Important Constraints](#testvulnerable-constraints) below. |
 | `GetActions` | `ScriptBlock` | Returns an `array` of `[PSCustomObject]` action definitions for the IIS management pipeline. |
 
-Current priority order is CVE-2026-145693 (0), CVE-2026-42897 (1),
-CVE-2022-41040 (2), and CVE-2021-26855 (3).
+Current priority order is CVE-2026-145693 (4), CVE-2026-42897 (3),
+CVE-2022-41040 (2), and CVE-2021-26855 (1).
+
+For a new highest-priority CVE, use the current maximum priority plus one (`5` for
+the definitions above). Existing definition priorities do not need to change.
 
 #### TestVulnerable Constraints
 
@@ -529,7 +532,7 @@ This section walks through what happens when a user runs `.\EOMT.ps1`.
 1. **TLS 1.2** is forced for HTTPS downloads.
 2. **Dependencies** are dot-sourced (mitigation definitions, shared functions, etc.).
 3. **Interactive CVE prompt** — if `-CVE` was not specified, the user sees a numbered list
-   of available CVEs sorted by `Priority`. The lowest-priority-number CVE is the default.
+   of available CVEs sorted by `Priority` in descending order. The highest-priority-number CVE is the default.
 4. **Server list** is initialized as an empty collection.
 
 ### Phase 2: `process` Block — Server Collection

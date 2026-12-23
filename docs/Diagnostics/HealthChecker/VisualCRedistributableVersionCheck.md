@@ -2,9 +2,15 @@
 
 **Description:**
 
-We check if the Visual C++ Redistributable versions required for the installed Exchange server role are installed and up to date. Exchange Server specifically requires the [Visual C++ 2012 (VC++ 11.0)](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170#visual-studio-2012-vc-110-update-4-no-longer-supported) and [Visual C++ 2013 (VC++ 12.0)](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170#visual-studio-2013-vc-120-no-longer-supported) Redistributable. These older versions are **not** replaced by newer Visual C++ Redistributable versions (e.g., the latest Visual C++ 2015-2022 Redistributable) and must remain installed.
+We collect Visual C++ Redistributable information on every build, but report requirements based on the installed Exchange build and server role.
 
-When Health Checker reports that a version is "outdated", it means the installed version of that specific year's Redistributable (2012 or 2013) needs to be updated to the latest release within that same series.
+**Exchange Server SE CU1 and later:** Visual C++ v14 x64 version **14.52.37025.0 or later** is required. Health Checker always reports its status: green when current, yellow when outdated, and red when missing. Download the [Visual C++ v14 x64 Redistributable](https://aka.ms/vc14/vc_redist.x64.exe).
+
+Visual C++ 2012 and 2013 are no longer required by Exchange SE CU1 and later. Health Checker only displays these older packages when installed, with a yellow recommendation to remove them. Removal is **not required**; other applications may still depend on these packages.
+
+**Earlier Exchange builds:** The existing role-specific requirements remain: Visual C++ 2012 x64 is required, and Visual C++ 2013 x64 is also required on non-Edge servers. These older versions are **not** replaced by newer Visual C++ Redistributable versions and must remain installed while required by Exchange.
+
+On earlier builds, an "outdated" warning means that the installed 2012 or 2013 Redistributable needs to be updated to the latest release within that same series. Visual C++ v14 is collected but is not displayed on these builds.
 
 **Included in HTML Report?**
 
