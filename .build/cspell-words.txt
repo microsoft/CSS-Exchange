@@ -15,6 +15,7 @@ BSTR
 cach
 cachtokn
 Clixml
+clussvc
 cmatch
 comparables
 COMPUTERNAME

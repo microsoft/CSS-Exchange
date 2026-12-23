@@ -48,6 +48,24 @@ If the Module is from an AV or Security software vendor it is a strong indicatio
 [AV Exclusions Update](https://techcommunity.microsoft.com/t5/exchange-team-blog/update-on-the-exchange-server-antivirus-exclusions/ba-p/3751464)
 
 
+### Non-Exchange Process Output
+The script also checks processes that are not part of Exchange but that Exchange depends on:
+
+Process | Why it matters |
+--------|----------------|
+lsass.exe | Authentication and TLS
+clussvc.exe | Failover cluster used by DAG. Skipped if it is not running.
+
+Any module whose company name is missing or is not a known Microsoft name is reported as `[FAIL]`. Examples are password filters, authentication packages and security software. Confirm that each one is expected.
+
+This is a quick check of the company name in the file properties. It does not verify digital signatures and cannot detect code injected without a loaded module, so a clean result does not prove that the process is free of third-party code.
+
+This is not an exclusion check. Do **not** add these processes to the AV exclusions because of this result. If a module is unexpected, work with its vendor.
+
+If the output says that a process was `NOT checked`, the module list could not be read. Process protection, such as LSA protection (RunAsPPL), or security software can block access. It does not mean that no third-party modules are loaded.
+
+Security software may raise an alert when the script reads the LSASS module list.
+
 ## Parameters
 
 Parameter | Description |
