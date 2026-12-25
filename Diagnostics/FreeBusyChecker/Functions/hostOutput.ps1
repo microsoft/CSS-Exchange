@@ -26,7 +26,15 @@ function ShowHelp() {
     Write-Host -ForegroundColor White "`n  Parameter: Pause"
     Write-Host  "                 : Use the Pause parameter to use this script pausing after each test done."
     Write-Host -ForegroundColor White "`n  Parameter: Help"
-    Write-Host  "                 : Use the Help parameter to use display valid parameter Options. `n`n"
+    Write-Host  "                 : Use the Help parameter to use display valid parameter Options."
+    Write-Host -ForegroundColor White "`n  Dedicated hybrid application / Graph availability"
+    Write-Host "    TenantId             : Select the tenant-specific AzureAD AuthServer when necessary."
+    Write-Host "    AzureEnvironment     : Global (default), USGovernmentL4, USGovernmentL5, ChinaCloud, BleuCloud, DelosCloud."
+    Write-Host -Object "    CheckCloudApplication: Inspect app permissions, consent, and Auth certificates. Sign in with Connect-MgGraph in this shell first."
+    Write-Host "    TestGraphAvailability: Optional Graph probe using the dedicated app and active local Auth certificate."
+    Write-Host "    GraphMailbox         : Cloud mailbox UPN required by TestGraphAvailability."
+    Write-Host "    Local configuration checks run automatically with the on-premises OAuth checks."
+    Write-Host "    No app, override, AuthServer, permission, or certificate is created or changed. `n`n"
 }
 
 function loadingParameters() {

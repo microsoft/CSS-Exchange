@@ -78,6 +78,12 @@ width: 25px;
 margin-top: 1%;
 margin-right: 1%;
 }
+.hybrid-finding-status { display: inline-block; margin-bottom: 8px; padding: 2px 9px; border: 1px solid currentColor; border-radius: 999px; font-weight: 700; }
+.hybrid-finding-status--pass { color: #087443; background-color: #e8f7ee; }
+.hybrid-finding-status--fail { color: #b42332; background-color: #fdecee; }
+.hybrid-finding-status--warning { color: #925b0a; background-color: #fff4df; }
+.hybrid-finding-status--neutral { color: #52657b; background-color: #edf2f8; }
+.hybrid-finding-details { white-space: pre-line; }
 </style>
 </head>
 <body>
@@ -354,23 +360,39 @@ function IntraOrgConCheckHtml() {
 "
     $html | Out-File -FilePath $Script:htmlFile
 }
-function AuthServerCheckHtml() {
-    $Script:html += "
-<tr>
-  <th ColSpan='2' style='color:white;'>Summary - Get-AuthServer</th>
-</tr>
-<tr>
-  <td><b> Get-AuthServer | Select Name,IssuerIdentifier,TokenIssuingEndpoint,AuthMetadataUrl,Enabled</b></td>
-  <td>
-    <div><b>IssuerIdentifier:</b><span style='color: $Script:tDAuthServerIssuerIdentifierColor'>$($Script:tDAuthServerIssuerIdentifier)</span></div>
-    <div><b>TokenIssuingEndpoint:</b><span style='color: $Script:tDAuthServerTokenIssuingEndpointColor;'>$($Script:tDAuthServerTokenIssuingEndpoint)</span></div>
-    <div><b>AuthMetadataUrl:</b><span style='color: $Script:tDAuthServerAuthMetadataUrlColor;'>$($Script:tDAuthServerAuthMetadataUrl)</span></div>
-    <div><b>Enabled:</b><span style='color: $Script:tDAuthServerEnabledColor;'>$($Script:tDAuthServerEnabled)</span></div>
-  </td>
-</tr>
-"
-    $html | Out-File -FilePath $Script:htmlFile
+function HybridGraphCheckHtml {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [object]$Assessment
+    )
+
+    Write-FreeBusyFindingsHtml -Title "Dedicated hybrid application / Graph availability" -Findings $Assessment.Findings
 }
+
+function Write-FreeBusyFindingsHtml {
+    param(
+        [string]$Title,
+        [object[]]$Findings
+    )
+
+    $encodedTitle = [System.Net.WebUtility]::HtmlEncode($Title)
+    $Script:html += "<tr><th ColSpan='2' style='color:white;'>$encodedTitle</th></tr>"
+    foreach ($finding in $Findings) {
+        $statusClass = switch ($finding.Status) {
+            "Pass" { "pass" }
+            "Fail" { "fail" }
+            "Warning" { "warning" }
+            default { "neutral" }
+        }
+        $name = [System.Net.WebUtility]::HtmlEncode([string]$finding.Name)
+        $status = [System.Net.WebUtility]::HtmlEncode([string]$finding.Status)
+        $details = [System.Net.WebUtility]::HtmlEncode([string]$finding.Details)
+        $Script:html += "<tr><td>$name</td><td><span class='hybrid-finding-status hybrid-finding-status--$statusClass'>$status</span><div class='hybrid-finding-details'>$details</div></td></tr>"
+    }
+    $Script:html | Out-File -FilePath $Script:htmlFile
+}
+
 function PartnerApplicationCheckHtml() {
     $Script:html += "
 <tr>
@@ -386,49 +408,12 @@ AcceptSecurityIdentifierInformation, LinkedAccount, IssuerIdentifier, AppOnlyPer
     <div><b>CertificateStrings:</b><span style='color:$Script:tdPartnerApplicationCertificateStringsColor;'>$($tdPartnerApplicationCertificateStrings)</span></div>
     <div><b>AuthMetadataUrl:</b><span style='color:$Script:tdPartnerApplicationAuthMetadataUrlColor;'>$($tdPartnerApplicationAuthMetadataUrl)</span></div>
     <div><b>Realm:</b><span style='color:$Script:tdPartnerApplicationRealmColor'>$($tdPartnerApplicationRealm)</span></div>
-    <div><b>LinkedAccount:</b><span style='color:$Script:tdPartnerApplicationLinkedAccountColor;'>$($tdPartnerApplicationLinkedAccount)</span></div>
+    <div><b>LinkedAccount:</b><span style='color:$Script:tdPartnerApplicationLinkedAccountColor;'>$([System.Net.WebUtility]::HtmlEncode([string]$Script:tdPartnerApplicationLinkedAccount))</span></div>
     <div><b>IssuerIdentifier:</b><span style='color:$Script:tdPartnerApplicationEnabledColor'>$($tdPartnerApplicationEnabled)</span></div>
     <div><b>AppOnlyPermissions:</b><span style='color:$Script:tdPartnerApplicationApplicationIdentifierColor;'>$($tdPartnerApplicationApplicationIdentifier)</span></div>
     <div><b>ActAsPermissions:</b><span style='color:$Script:tdPartnerApplicationCertificateStringsColor;'>$($tdPartnerApplicationCertificateStrings)</span></div>
     <div><b>Name:</b><span style='color:$Script:tdPartnerApplicationAuthMetadataUrlColor;'>$($tdPartnerApplicationAuthMetadataUrl)</span></div>
   </td>
-</tr>
-"
-    $html | Out-File -FilePath $Script:htmlFile
-}
-function ApplicationAccountCheckHtml() {
-    $Script:html += "
-  <tr>
-  <th ColSpan='2' style='color:white;'>Summary - Get-User ApplicationAccount</th>
-</tr>
-<tr>
-  <td><b>  Get-user '$Script:ExchangeOnPremLocalDomain/Users/Exchange Online-ApplicationAccount' | Select Name, RecipientType, RecipientTypeDetails, UserAccountControl':</b></td>
-  <td>
-    <div><b>RecipientType:</b><span style='color: $Script:tdApplicationAccountRecipientTypeColor'>$($Script:tdApplicationAccountRecipientType)</span></div>
-    <div><b>RecipientTypeDetails:</b><span style='color: $Script:tdApplicationAccountRecipientTypeDetailsColor;'>$($Script:tdApplicationAccountRecipientTypeDetails)</span></div>
-    <div><b>UserAccountControl:</b><span style='color: $Script:tdApplicationAccountUserAccountControlColor;'>$($Script:tdApplicationAccountUserAccountControl)</span></div>
-
-  </td>
-</tr>
-"
-    $html | Out-File -FilePath $Script:htmlFile
-}
-function ManagementRoleAssignmentCheckHtml() {
-    $Script:html += "
-<tr>
-<th ColSpan='2' style='color:white;'>Summary - Get-ManagementRoleAssignment</th>
-</tr>
-<tr>
-<td><b>  Get-ManagementRoleAssignment -RoleAssignee Exchange Online-ApplicationAccount | Select Name,Role</b></td>
-<td>
-  <div><b>UserApplication Role:</b><span style='color: $Script:tdManagementRoleAssignmentUserApplicationColor'>$($Script:tdManagementRoleAssignmentUserApplication)</span></div>
-  <div><b>ArchiveApplication Role:</b><span style='color: $Script:tdManagementRoleAssignmentArchiveApplicationColor;'>$($Script:tdManagementRoleAssignmentArchiveApplication)</span></div>
-  <div><b>LegalHoldApplication Role:</b><span style='color: $Script:tdManagementRoleAssignmentLegalHoldApplicationColor;'>$($Script:tdManagementRoleAssignmentLegalHoldApplication)</span></div>
-  <div><b>Mailbox Search Role:</b><span style='color: $Script:tdManagementRoleAssignmentMailboxSearchColor'>$($Script:tdManagementRoleAssignmentMailboxSearch)</span></div>
-  <div><b>TeamMailboxLifecycleApplication Role:</b><span style='color: $Script:tdManagementRoleAssignmentTeamMailboxLifecycleApplicationColor;'>$($Script:tdManagementRoleAssignmentTeamMailboxLifecycleApplication)</span></div>
-  <div><b>MailboxSearchApplication Role:</b><span style='color: $Script:tdManagementRoleMailboxSearchApplicationColor;'>$($Script:tdManagementRoleMailboxSearchApplication)</span></div>
-  <div><b>MeetingGraphApplication Role:</b><span style='color: $Script:tdManagementRoleMeetingGraphApplicationColor;'>$($Script:tdManagementRoleMeetingGraphApplication)</span></div>
-</td>
 </tr>
 "
     $html | Out-File -FilePath $Script:htmlFile
@@ -471,12 +456,13 @@ function CurrentCertificateThumbprintCheckHtml() {
 function OAuthConnectivityCheckHtml() {
     $Script:html += "
   <tr>
-  <th ColSpan='2' style='color:white;'>Summary - Test-OAuthConnectivity</th>
+  <th ColSpan='2' style='color:white;'>Summary - EWS OAuth connectivity (not a Graph availability test)</th>
 </tr>
 <tr>
   <td><b>  Test-OAuthConnectivity -Service EWS -TarGetUri https://outlook.office365.com/EWS/Exchange.asmx -Mailbox $Script:UserOnPrem | fl</b></td>
   <td>
     <div><b>Result:</b><span style='color: $Script:OAuthConnectivityResultTypeColor'> $Script:OAuthConnectivityResultType</span></div>
+    <div><b>Application:</b>$([System.Net.WebUtility]::HtmlEncode([string]$Script:OAuthConnectivityAppId))</div>
   </td>
 </tr>
 "
