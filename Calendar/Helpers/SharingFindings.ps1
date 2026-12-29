@@ -43,10 +43,6 @@ function Get-SharingRuleNotApplicableReason {
         (Test-SharingReceiverFolderMissing)) {
         return "No receiver local calendar folder was matched; this dependent check is not applicable."
     }
-    if (($RuleId -in @("SHR404", "SHR405", "SHR406", "SHR407")) -and
-        (-not $script:ModernSharing) -and (Test-SharingReceiverFolderMissing)) {
-        return "No receiver local calendar folder was matched; mailbox-wide log freshness cannot establish synchronization of this relationship."
-    }
 }
 
 function Add-SharingFinding {
@@ -116,7 +112,7 @@ function Add-SharingFinding {
     }
     if (($script:SharingType -eq "ExternalSharing") -and
         ($rule.RuleId -in @("SHR400", "SHR401", "SHR402", "SHR403"))) {
-        $nextStep = "Inspect the receiver's external sharing configuration and actual synchronization timestamps. Internal REST assistant-log freshness does not determine external sharing health."
+        $nextStep = "Inspect the receiver's external sharing configuration and actual synchronization timestamps."
     }
     $script:SharingFindings.Add([PSCustomObject]@{
             ruleId              = $rule.RuleId
@@ -155,8 +151,6 @@ function Complete-SharingFindings {
         SHR323 = @("ActiveSharing", "ReceiverLocalCalendarFolder")
         SHR400 = @("ReceiverLocalCalendarFolder"); SHR401 = @("ReceiverLocalCalendarFolder")
         SHR402 = @("ReceiverLocalCalendarFolder"); SHR403 = @("ReceiverLocalCalendarFolder")
-        SHR404 = @("ReceiverSharingSyncAssistantLog"); SHR405 = @("ReceiverSharingSyncAssistantLog")
-        SHR406 = @("ReceiverSharingLog"); SHR407 = @("ReceiverSharingLog")
         SHR410 = @("ReceiverLocalCalendarFolder")
         SHR411 = @("ReceiverLocalCalendarFolder"); SHR412 = @("ReceiverLocalCalendarFolder")
         SHR413 = @("ReceiverLocalCalendarFolder"); SHR420 = @("InternetCalendar")
@@ -221,10 +215,6 @@ function Complete-SharingFindings {
     } else {
         @()
     }
-    # These mailbox-wide logs are collected for exception checks even when internal freshness rules do not apply.
-    $inapplicableCollectors = @($inapplicableCollectors | Where-Object {
-            $_ -notin @("ReceiverSharingSyncAssistantLog", "ReceiverSharingLog")
-        })
     if ($inapplicableCollectors.Count -gt 0) {
         foreach ($collectorName in $inapplicableCollectors) {
             $script:CollectorStatuses[$collectorName] = [PSCustomObject]@{
@@ -301,11 +291,6 @@ function Complete-SharingFindings {
                 $status = "NotEvaluated"
                 $reason = "The sharing logs were not scanned."
             }
-            if (($rule.RuleId -in @("SHR404", "SHR405", "SHR406", "SHR407")) -and
-                (-not $script:ModernSharing) -and ($null -eq $reason)) {
-                $status = "NotEvaluated"
-                $reason = "Receiver logs were collected, but freshness was not evaluated because an internal Modern Sharing relationship was not established."
-            }
             if ($rule.RuleId -in @("SHR400", "SHR402") -and
                 @($script:SharingFindings | Where-Object {
                         $_.ruleId -eq "SHR401" -and $_.status -eq "NotEvaluated"
@@ -337,10 +322,7 @@ function Complete-SharingFindings {
                     status              = $status
                     title               = $rule.Title
                     evidence            = $(if ($null -ne $reason) { @{ reason = $reason } } else { @{} })
-                    recommendedNextStep = $(if (($rule.RuleId -in @("SHR404", "SHR405", "SHR406", "SHR407")) -and
-                            $status -eq "NotEvaluated" -and (-not $script:ModernSharing)) {
-                            "Confirm the calendar-sharing relationship before interpreting receiver mailbox-wide log freshness."
-                        } else { $rule.NextStep })
+                    recommendedNextStep = $rule.NextStep
                     area                = $null
                 })
         }

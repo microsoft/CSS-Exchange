@@ -543,13 +543,22 @@ function GetReceiverInformation {
                     if ($attemptedSyncTimeUninitialized) {
                         $lastAttemptedSyncTime = $null
                     }
+                    $syncEvaluationTime = Get-Date
                     $bothSyncTimesStale = ($null -ne $lastAttemptedSyncTime) -and
                     ($null -ne $lastSuccessfulSyncTime) -and
-                    ($lastAttemptedSyncTime -lt (Get-Date).AddHours(-24)) -and
-                    ($lastSuccessfulSyncTime -lt (Get-Date).AddHours(-24))
+                    ($lastAttemptedSyncTime -lt $syncEvaluationTime.AddHours(-24)) -and
+                    ($lastSuccessfulSyncTime -lt $syncEvaluationTime.AddHours(-24))
                     if ($bothSyncTimesStale) {
                         Write-Host -ForegroundColor Yellow "Warning: Periodic calendar synchronization is stale; both sync timestamps are older than 24 hours."
-                        Add-SharingFinding -Severity Warning -Area "Periodic synchronization" -Issue "Periodic synchronization is stale and the assistant may not be running." -Evidence "LastAttemptedSyncTime=[$lastAttemptedSyncTime]; LastSuccessfulSyncTime=[$lastSuccessfulSyncTime]." -RecommendedNextStep "Inspect SharingSyncAssistant logs for the receiver."
+                        $lastAttemptedSyncAge = $syncEvaluationTime - $lastAttemptedSyncTime
+                        $lastSuccessfulSyncAge = $syncEvaluationTime - $lastSuccessfulSyncTime
+                        Add-SharingFinding -Severity Warning -Area "Periodic synchronization" -Issue "Periodic synchronization is stale and the assistant may not be running." -Evidence @{
+                            lastAttemptedSyncTime     = $lastAttemptedSyncTime.ToString("o")
+                            lastAttemptedSyncAgeDays  = [math]::Round($lastAttemptedSyncAge.TotalDays, 1)
+                            lastSuccessfulSyncTime    = $lastSuccessfulSyncTime.ToString("o")
+                            lastSuccessfulSyncAgeDays = [math]::Round($lastSuccessfulSyncAge.TotalDays, 1)
+                            staleThresholdHours       = 24
+                        } -RecommendedNextStep "Inspect SharingSyncAssistant logs for the receiver."
                     } elseif (($null -ne $lastAttemptedSyncTime) -and
                         ($null -ne $lastSuccessfulSyncTime) -and
                         ($lastAttemptedSyncTime -eq $lastSuccessfulSyncTime)) {
