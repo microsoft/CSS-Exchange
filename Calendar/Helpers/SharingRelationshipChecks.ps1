@@ -378,6 +378,8 @@ function Compare-CalendarFolderStatistics {
         countRatio    = $countRatio
     }
 
+    Write-Host -ForegroundColor Cyan "This comparison is informational, not an error. Calendar item counts may not match exactly; hidden items and synchronization behavior can affect the totals."
+
     [PSCustomObject]@{
         Metric             = "VisibleItemsInFolder"
         Owner              = $(if ($ownerCountAvailable) { $ownerCount } else { "Unavailable" })

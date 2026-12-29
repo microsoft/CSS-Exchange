@@ -30,7 +30,7 @@ BeforeAll {
         "SHR200", "SHR201", "SHR210", "SHR211", "SHR212", "SHR213", "SHR214", "SHR215", "SHR220",
         "SHR230", "SHR231", "SHR232", "SHR233", "SHR240", "SHR241", "SHR242", "SHR243",
         "SHR300", "SHR301", "SHR310", "SHR311", "SHR312", "SHR320", "SHR321", "SHR322",
-        "SHR323", "SHR324", "SHR325", "SHR400", "SHR401", "SHR402", "SHR403", "SHR404", "SHR405", "SHR406", "SHR407", "SHR408", "SHR409",
+        "SHR323", "SHR324", "SHR325", "SHR400", "SHR401", "SHR402", "SHR403", "SHR408", "SHR409",
         "SHR410", "SHR411", "SHR412", "SHR413", "SHR414",
         "SHR420", "SHR421", "SHR422", "SHR423", "SHR424", "SHR430", "SHR431", "SHR432"
     )
@@ -1446,9 +1446,6 @@ Describe "Check-SharingStatus selected-calendar relationship assessment" {
         }
         if ($Case -eq "absent") {
             $script:CollectorStatuses["ReceiverLocalCalendarFolder"].status | Should -Be "NotApplicable"
-            foreach ($ruleId in @("SHR404", "SHR405", "SHR406", "SHR407")) {
-                ($script:SharingFindings | Where-Object -Property ruleId -EQ $ruleId).status | Should -Be "NotApplicable"
-            }
             ($script:SharingFindings | Where-Object -Property ruleId -EQ "SHR213").status | Should -Be "Detected"
         }
     }
@@ -1462,22 +1459,6 @@ Describe "Check-SharingStatus selected-calendar relationship assessment" {
         Complete-SharingFindings
 
         ($script:SharingFindings | Where-Object -Property ruleId -EQ "SHR325").status | Should -Be "Detected"
-    }
-
-    It "does not mistake collected logs for evaluated freshness when the model is unknown" {
-        $script:CollectorStatuses["ReceiverFolderStatistics"].status = "Failed"
-        foreach ($collector in @("ReceiverSharingSyncAssistantLog", "ReceiverSharingLog")) {
-            $script:CollectorStatuses[$collector] = [PSCustomObject]@{ status = "Success"; error = $null }
-        }
-
-        Complete-SharingFindings
-
-        foreach ($ruleId in @("SHR404", "SHR405", "SHR406", "SHR407")) {
-            $finding = $script:SharingFindings | Where-Object -Property ruleId -EQ $ruleId
-            $finding.status | Should -Be "NotEvaluated"
-            $finding.evidence.reason | Should -Match "logs were collected.*freshness was not evaluated"
-            $finding.recommendedNextStep | Should -Match "^Confirm the calendar-sharing relationship"
-        }
     }
 
     It "writes the same assessment to JSON and console without adding findings or exposing unrelated identities" -TestCases @(
@@ -1514,7 +1495,7 @@ Describe "Check-SharingStatus selected-calendar relationship assessment" {
     }
 }
 
-Describe "Check-SharingStatus receiver log freshness" {
+Describe "Check-SharingStatus diagnostic log timestamps" {
     BeforeEach {
         Initialize-SharingTestState
         $script:ModernSharing = $true
@@ -1546,121 +1527,37 @@ Describe "Check-SharingStatus receiver log freshness" {
         Get-CalendarDiagnosticLogLatestTimestamp -Line @("12/12/2030 10:00:00, x") -ReferenceTimeUtc $reference | Should -BeNullOrEmpty
     }
 
-    It "reports <ExpectedRule> for a latest <Component> entry that is <AgeDays> days old" -TestCases @(
-        @{ Component = "SharingSyncAssistant"; AgeDays = 8; ExpectedRule = "SHR405"; SupersededRule = "SHR404"; OtherRule = "SHR407" }
-        @{ Component = "SharingSyncAssistant"; AgeDays = 2; ExpectedRule = "SHR404"; SupersededRule = $null; OtherRule = "SHR406" }
-        @{ Component = "Sharing"; AgeDays = 8; ExpectedRule = "SHR407"; SupersededRule = "SHR406"; OtherRule = "SHR405" }
-        @{ Component = "Sharing"; AgeDays = 2; ExpectedRule = "SHR406"; SupersededRule = $null; OtherRule = "SHR404" }
-    ) {
-        param($Component, $AgeDays, $ExpectedRule, $SupersededRule, $OtherRule)
-
-        $script:FreshnessTestComponent = $Component
-        $script:FreshnessTestAgeDays = $AgeDays
-        Mock Export-MailboxDiagnosticLogs {
-            $timestamp = (Get-Date).ToUniversalTime().AddDays(-$script:FreshnessTestAgeDays)
-            $logText = if ($ComponentName -eq $script:FreshnessTestComponent) {
-                @(
-                    "$($timestamp.ToString('MM/dd/yyyy HH:mm:ss', [System.Globalization.CultureInfo]::InvariantCulture)), Mailbox: 'Receiver', Entry latest",
-                    "$($timestamp.AddDays(-1).ToString('MM/dd/yyyy HH:mm:ss', [System.Globalization.CultureInfo]::InvariantCulture)), Mailbox: 'Receiver', Entry older"
-                ) -join "`r`n"
-            } else {
-                "$((Get-Date).ToUniversalTime().ToString('MM/dd/yyyy HH:mm:ss', [System.Globalization.CultureInfo]::InvariantCulture)), Mailbox: 'Receiver', Entry current"
-            }
-            [PSCustomObject]@{ MailboxLog = $logText }
-        }
-
-        Test-ReceiverSharingLogFreshness
-        Complete-SharingFindings
-
-        $finding = $script:SharingFindings | Where-Object -Property ruleId -EQ $ExpectedRule
-        $finding.status | Should -Be "Detected"
-        $finding.severity | Should -Be "Warning"
-        $finding.evidence.ageHours | Should -BeGreaterThan 23
-        $finding.evidence.latestEntryUtc | Should -Not -BeNullOrEmpty
-        if ($null -ne $SupersededRule) {
-            ($script:SharingFindings | Where-Object -Property ruleId -EQ $SupersededRule).status | Should -Be "NotApplicable"
-            Should -Invoke -CommandName Write-Host -Times 1 -Exactly -ParameterFilter {
-                $Object -like "Warning: The latest receiver*more than 7 days old*" -and $ForegroundColor -eq "Yellow"
-            }
-        }
-        ((Get-SharingJsonReportObject).findings | Where-Object -Property ruleId -EQ $ExpectedRule).severity |
-            Should -Be "Warning"
-        ($script:SharingFindings | Where-Object -Property ruleId -EQ $OtherRule).status | Should -Be "NotDetected"
-    }
-
-    It "does not report stale logs that were written recently" {
-        Mock Export-MailboxDiagnosticLogs {
-            $stamp = (Get-Date).ToUniversalTime().AddHours(-2).ToString("MM/dd/yyyy HH:mm:ss", [System.Globalization.CultureInfo]::InvariantCulture)
-            [PSCustomObject]@{ MailboxLog = "$stamp, Mailbox: 'Receiver', Entry current" }
-        }
-
-        Test-ReceiverSharingLogFreshness
-        Complete-SharingFindings
-
-        foreach ($ruleId in @("SHR404", "SHR405", "SHR406", "SHR407")) {
-            ($script:SharingFindings | Where-Object -Property ruleId -EQ $ruleId).status | Should -Be "NotDetected"
-        }
-        $script:SharingDiagnosticLogs["receiver_SharingLog"].status | Should -Be "Collected"
-    }
-
-    It "marks the rules NotEvaluated when the log is empty, unparsable, or unavailable" {
-        Mock Export-MailboxDiagnosticLogs {
-            switch ($ComponentName) {
-                "SharingSyncAssistant" { [PSCustomObject]@{ MailboxLog = $null } }
-                default { throw "Access denied" }
-            }
-        }
-
-        Test-ReceiverSharingLogFreshness
-        Complete-SharingFindings
-
-        $script:CollectorStatuses["ReceiverSharingSyncAssistantLog"].status | Should -Be "NoData"
-        $script:CollectorStatuses["ReceiverSharingLog"].status | Should -Be "Failed"
-        foreach ($ruleId in @("SHR404", "SHR405", "SHR406", "SHR407")) {
-            ($script:SharingFindings | Where-Object -Property ruleId -EQ $ruleId).status | Should -Be "NotEvaluated"
-        }
-        $script:SharingDiagnosticLogs["receiver_SharingLog"].status | Should -Be "Failed"
-    }
-
-    It "marks the rules NotEvaluated when the log has no parseable timestamps" {
-        Mock Export-MailboxDiagnosticLogs { [PSCustomObject]@{ MailboxLog = "garbage without a timestamp" } }
-
-        Test-ReceiverSharingLogFreshness
-        Complete-SharingFindings
-
-        foreach ($ruleId in @("SHR404", "SHR405", "SHR406", "SHR407")) {
-            ($script:SharingFindings | Where-Object -Property ruleId -EQ $ruleId).status | Should -Be "NotEvaluated"
-        }
-    }
-
-    It "marks the rules NotApplicable when the relationship is not Modern Sharing" {
-        $script:ModernSharing = $false
-        $script:LegacyMapiSharing = $true
-        Complete-SharingFindings
-
-        foreach ($ruleId in @("SHR404", "SHR405", "SHR406", "SHR407")) {
-            ($script:SharingFindings | Where-Object -Property ruleId -EQ $ruleId).status | Should -Be "NotApplicable"
-        }
-        $script:LegacyMapiSharing = $false
-    }
-
-    It "reuses the freshness-check logs for the JSON report and removes blank separator lines" {
+    It "collects old logs without freshness findings and still scans exceptions" {
         $IncludeSensitiveData = $true
         $script:OwnerMB = [PSCustomObject]@{ DisplayName = "Owner Display" }
         Mock Export-MailboxDiagnosticLogs {
-            $stamp = (Get-Date).ToUniversalTime().AddHours(-1).ToString("MM/dd/yyyy HH:mm:ss", [System.Globalization.CultureInfo]::InvariantCulture)
-            [PSCustomObject]@{ MailboxLog = @("$stamp, line one $ComponentName", "", "$stamp, line two", "") -join "`r`n" }
+            $stamp = (Get-Date).ToUniversalTime().AddDays(-60).ToString("MM/dd/yyyy HH:mm:ss", [System.Globalization.CultureInfo]::InvariantCulture)
+            $message = if ($ComponentName -eq "Sharing") { "InvalidOperationException" } else { "normal entry" }
+            [PSCustomObject]@{ MailboxLog = @("$stamp, Mailbox: Receiver, Entry $message", "", "$stamp, line two", "") -join "`r`n" }
         }
+        Mock -CommandName Resolve-SharingMailboxPrerequisites -MockWith { $true }
+        Mock -CommandName Resolve-OwnerCalendarPrerequisite -MockWith { $true }
+        Mock -CommandName GetOwnerInformation -MockWith {}
+        Mock -CommandName GetReceiverInformation -MockWith {}
+        Mock -CommandName ProcessCalendarSharingInviteLogs -MockWith {}
+        Mock -CommandName ProcessCalendarSharingAcceptLogs -MockWith {}
+        Mock -CommandName Write-OwnerReceiverPermissionSummary -MockWith {}
+        Mock -CommandName Test-ReceiverDelegatePermissions -MockWith {}
+        Mock -CommandName Write-SharingSummary -MockWith { Complete-SharingFindings }
 
-        Test-ReceiverSharingLogFreshness
-        Get-SharingDiagnosticLogs
+        Invoke-SharingDiagnostics
 
-        # The receiver logs were collected once by the freshness check and are not collected again.
         Should -Invoke Export-MailboxDiagnosticLogs -Times 2 -Exactly
+        Should -Not -Invoke Write-Host -ParameterFilter { $Object -like "*more than 7 days old*" -or $Object -like "*freshness*" }
+        @($script:SharingFindings | Where-Object { $_.ruleId -in @("SHR404", "SHR405", "SHR406", "SHR407") }).Count | Should -Be 0
+        ($script:SharingFindings | Where-Object -Property ruleId -EQ "SHR409").status | Should -Be "Detected"
         $script:SharingDiagnosticLogs.Keys | Should -Contain "receiver_SharingLog"
         $script:SharingDiagnosticLogs["receiver_SharingLog"].data.Count | Should -Be 2
         $script:SharingDiagnosticLogs["receiver_SharingLog"].data | Should -Not -Contain ""
         $script:SharingDiagnosticLogs.Keys | Should -Not -Contain "owner_SharingLog"
+        $report = Get-SharingJsonReportObject
+        @($report.findings | Where-Object { $_.ruleId -in @("SHR404", "SHR405", "SHR406", "SHR407") }).Count | Should -Be 0
+        ($report.findings | Where-Object -Property ruleId -EQ "SHR409").status | Should -Be "Detected"
     }
 }
 
@@ -2295,7 +2192,7 @@ Describe "Check-SharingStatus structured diagnostics" {
         It -Name "ignores null rule IDs while retaining <Case> evaluation errors" -TestCases @(
             @{ Case = "unscoped"; RuleIds = @($null); RetainedCount = 1 }
             @{ Case = "applicable"; RuleIds = @($null, "SHR409"); RetainedCount = 1 }
-            @{ Case = "inapplicable"; RuleIds = @($null, "SHR405"); RetainedCount = 0 }
+            @{ Case = "inapplicable"; RuleIds = @($null, "SHR410"); RetainedCount = 0 }
         ) {
             param($RuleIds, $RetainedCount)
             $script:PublishedSharing = $true
@@ -4696,11 +4593,12 @@ Describe "Check-SharingStatus structured diagnostics" {
 
         It "keeps an owner-larger item count informational" {
             $ownerStatistics = [PSCustomObject]@{
-                VisibleItemsInFolder = 500
+                VisibleItemsInFolder = 573
             }
             $receiverStatistics = [PSCustomObject]@{
-                VisibleItemsInFolder = 100
+                VisibleItemsInFolder = 535
             }
+            Mock -CommandName Write-Host -MockWith {}
 
             Compare-CalendarFolderStatistics `
                 -OwnerFolderStatistics $ownerStatistics `
@@ -4709,7 +4607,10 @@ Describe "Check-SharingStatus structured diagnostics" {
 
             ($script:SharingFindings | Where-Object -Property ruleId -EQ "SHR432").status |
                 Should -Be "NotDetected"
-            $script:CalendarStatisticsComparison.countDelta | Should -Be -400
+            $script:CalendarStatisticsComparison.countDelta | Should -Be -38
+            Should -Invoke Write-Host -ParameterFilter {
+                $Object -eq "This comparison is informational, not an error. Calendar item counts may not match exactly; hidden items and synchronization behavior can affect the totals."
+            }
         }
 
         It "marks an unavailable item count NotEvaluated" {
@@ -5255,12 +5156,18 @@ Describe "Check-SharingStatus structured diagnostics" {
         }
 
         It "reports both timestamps older than 24 hours as stale rather than failed" {
-            $Script:receiverCalendarFolder.LastAttemptedSyncTime = (Get-Date).AddHours(-30)
-            $Script:receiverCalendarFolder.LastSuccessfulSyncTime = (Get-Date).AddHours(-31)
+            $now = Get-Date
+            $Script:receiverCalendarFolder.LastAttemptedSyncTime = $now.AddHours(-30)
+            $Script:receiverCalendarFolder.LastSuccessfulSyncTime = $now.AddHours(-31)
 
             GetReceiverInformation -Receiver "receiver@contoso.com"
 
-            $script:SharingFindings.ruleId | Should -Contain "SHR400"
+            $finding = $script:SharingFindings | Where-Object -Property ruleId -EQ "SHR400"
+            $finding | Should -Not -BeNullOrEmpty
+            $finding.evidence.lastAttemptedSyncAgeDays | Should -BeGreaterThan 1
+            $finding.evidence.lastAttemptedSyncAgeDays | Should -BeLessThan 2
+            $finding.evidence.lastSuccessfulSyncAgeDays | Should -BeGreaterThan 1
+            $finding.evidence.lastSuccessfulSyncAgeDays | Should -BeLessThan 2
             $script:SharingFindings.ruleId | Should -Not -Contain "SHR402"
             $script:SharingFindings.ruleId | Should -Not -Contain "SHR403"
         }
@@ -5300,8 +5207,8 @@ Describe "Check-SharingStatus structured diagnostics" {
                 $script:CollectorStatuses[$collectorName].status = "Success"
             }
             $script:CollectorStatuses["CalendarEntries"].status = "Failed"
-            Add-SharingFinding -RuleId "SHR405" -Status Detected
-            Add-SharingFinding -RuleId "SHR407" -Status Detected
+            Add-SharingFinding -RuleId "SHR408" -Status Detected
+            Add-SharingFinding -RuleId "SHR409" -Status Detected
             Add-SharingFinding -RuleId "SHR230" -Status NotEvaluated -Evidence "Failed to Proxy for CMDLET Get-CalendarEntries"
             $script:CollectionErrors.Add([PSCustomObject]@{
                     collector = "CalendarEntries"
@@ -5322,9 +5229,9 @@ Describe "Check-SharingStatus structured diagnostics" {
             $output | Should -Match 'Latest sent sharing invitation[^\n]+\n[ \t]*\nLatest receiver acceptance entry'
             $output | Should -Match 'Latest receiver acceptance entry[^\n]+\n[ \t]*\nLatest receiver synchronization request'
             $output | Should -Match 'receipt or acceptance\.\n(?:[ \t]*\n){2}Detected Issues:'
-            $output | Should -Match 'Recommended Next Steps:\n[ \t]*\n\[SHR405\]'
-            $output | Should -Match '\[SHR405\][^\n]+\n[ \t]*\n\[SHR407\]'
-            $output | Should -Match '\[SHR407\][^\n]+\n(?:[ \t]*\n){2}Incomplete Checks:'
+            $output | Should -Match 'Recommended Next Steps:\n[ \t]*\n\[SHR408\]'
+            $output | Should -Match '\[SHR408\][^\n]+\n[ \t]*\n\[SHR409\]'
+            $output | Should -Match '\[SHR409\][^\n]+\n(?:[ \t]*\n){2}Incomplete Checks:'
             $output | Should -Match '\n(?:[ \t]*\n){2}Collection failures:'
             $output | Should -Match '\n(?:[ \t]*\n){2}Evaluation failures:'
         }
@@ -5808,7 +5715,6 @@ Describe "Check-SharingStatus external model applicability" {
         }
         GetReceiverInformation -Receiver $Receiver
         Test-ReceiverDelegatePermissions
-        Test-ReceiverSharingLogFreshness
         Complete-SharingFindings
 
         $script:ExternalSharing | Should -BeTrue
@@ -5872,7 +5778,7 @@ Describe "Check-SharingStatus external model applicability" {
         $finding.status | Should -Be "Detected"
         $finding.severity | Should -Be "Error"
         $finding.evidence.publishEnabled | Should -BeFalse
-        foreach ($ruleId in @("SHR121", "SHR122", "SHR231", "SHR242", "SHR405", "SHR407", "SHR413", "SHR421", "SHR422", "SHR423")) {
+        foreach ($ruleId in @("SHR121", "SHR122", "SHR231", "SHR242", "SHR413", "SHR421", "SHR422", "SHR423")) {
             ($script:SharingFindings | Where-Object -Property ruleId -EQ $ruleId).status | Should -Be "NotApplicable"
         }
         Should -Not -Invoke Get-CalendarEntries
@@ -5933,7 +5839,7 @@ Describe "Check-SharingStatus external model applicability" {
     It "removes irrelevant internal collector and rule-scoped evaluation failures only" {
         $script:CollectionErrors.Add([PSCustomObject]@{ collector = "CalendarEntries"; error = "Internal-only lookup failure" })
         $script:CollectionErrors.Add([PSCustomObject]@{ collector = "ReceiverFolderStatistics"; error = "Applicable failure" })
-        $script:EvaluationErrors.Add([PSCustomObject]@{ evaluation = "Internal freshness"; ruleIds = @("SHR405"); error = "Internal-only failure" })
+        $script:EvaluationErrors.Add([PSCustomObject]@{ evaluation = "Internal start date"; ruleIds = @("SHR410"); error = "Internal-only failure" })
         $script:EvaluationErrors.Add([PSCustomObject]@{ evaluation = "Sync"; ruleIds = @("SHR402"); error = "Applicable failure" })
         Initialize-SharingOrganizationScope
         Complete-SharingFindings
@@ -5955,27 +5861,24 @@ Describe "Check-SharingStatus external model applicability" {
         $script:CollectorStatuses["ReceiverSharingSyncAssistantLog"].status | Should -Be "Success"
         $script:CollectorStatuses["ReceiverSharingLog"].status | Should -Be "Failed"
         $script:CollectionErrors.Count | Should -Be 1
-        ($script:SharingFindings | Where-Object -Property ruleId -EQ "SHR405").status | Should -Be "NotApplicable"
     }
 
     It "does not execute rule-scoped internal evaluations for an external pair" {
         Initialize-SharingOrganizationScope
-        Invoke-SharingEvaluation -Name "Internal freshness" -RuleIds @("SHR405") -Action { throw "Must not execute" }
+        Invoke-SharingEvaluation -Name "Internal start date" -RuleIds @("SHR410") -Action { throw "Must not execute" }
         $script:EvaluationErrors.Count | Should -Be 0
-        ($script:SharingFindings | Where-Object -Property ruleId -EQ "SHR405").status | Should -Be "NotApplicable"
+        ($script:SharingFindings | Where-Object -Property ruleId -EQ "SHR410").status | Should -Be "NotApplicable"
     }
 
     It "keeps the full external orchestration from retrying internal-only collectors" {
         Mock Resolve-SharingMailboxPrerequisites { $true }
         Mock Resolve-OwnerCalendarPrerequisite { $true }
-        Mock Test-ReceiverSharingLogFreshness {}
         Invoke-SharingDiagnostics
         $script:ExternalSharing | Should -BeTrue
         $script:CollectorStatuses["ReceiverAcceptLog"].status | Should -Be "NotApplicable"
         Should -Not -Invoke ProcessCalendarSharingAcceptLogs
         Should -Not -Invoke Get-CalendarEntries
         Should -Not -Invoke Get-CalendarActiveSharingInformation
-        Should -Not -Invoke Test-ReceiverSharingLogFreshness
         $script:EvaluationErrors.Count | Should -Be 0
     }
 

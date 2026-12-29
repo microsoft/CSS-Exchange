@@ -16,7 +16,7 @@ The development entry script contains parameters, run initialization, the rule c
 | [SharingOwnerDiagnostics.ps1](./Helpers/SharingOwnerDiagnostics.ps1) | Owner permissions, flags, and active-sharing information. |
 | [SharingReceiverDiagnostics.ps1](./Helpers/SharingReceiverDiagnostics.ps1) | Receiver folder matching, sharing-model classification, and synchronization diagnostics. This cohesive routine is the exception to the roughly 500-line source-file target. |
 | [SharingRelationshipChecks.ps1](./Helpers/SharingRelationshipChecks.ps1) | Calendar statistics comparison and explicit receiver delegate checks. |
-| [SharingDiagnosticLogs.ps1](./Helpers/SharingDiagnosticLogs.ps1) | Diagnostic log collection, freshness, and exception detection. |
+| [SharingDiagnosticLogs.ps1](./Helpers/SharingDiagnosticLogs.ps1) | Diagnostic log collection and exception detection. |
 | [SharingPathUtilities.ps1](./Helpers/SharingPathUtilities.ps1) and [SharingIdentityUtilities.ps1](./Helpers/SharingIdentityUtilities.ps1) | Shared path, folder, flag, and permission identity utilities. |
 | [Write-SharingSummary.ps1](./Writers/Write-SharingSummary.ps1) | Console summary of findings and incomplete checks. |
 | [Write-SharingResults.ps1](./Writers/Write-SharingResults.ps1) | Permission summaries and JSON report serialization. |

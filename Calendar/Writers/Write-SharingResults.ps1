@@ -482,7 +482,6 @@ function Get-SharingJsonRawData {
     $rawData.owner_InviteLog["note"] = $inviteLogScopeNote
     $rawData.owner_InviteLogFull["note"] = $inviteLogScopeNote
 
-    # The receiver SharingSyncAssistant and Sharing logs were collected for the freshness and exception rules.
     foreach ($logKey in @($script:SharingDiagnosticLogs.Keys)) {
         $rawData[$logKey] = $script:SharingDiagnosticLogs[$logKey]
     }

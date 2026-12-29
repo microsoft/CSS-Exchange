@@ -64,7 +64,7 @@ The script uses the following Exchange cmdlets. These queries do not change mail
 | `Export-MailboxDiagnosticLogs` (`CalendarSharingInvite`) | Owner mailbox | Collects sent sharing invitations to correlate the Receiver, build the sharing timeline, and detect logged failures. |
 | `Export-MailboxDiagnosticLogs` (`AcceptCalendarSharingInvite`) | Receiver mailbox | Collects sharing acceptance events to correlate the Owner and selected calendar and identify acceptance failures. |
 | `Export-MailboxDiagnosticLogs` (`InternetCalendar`) | Receiver mailbox, when investigating publishing | Collects subscription evidence to correlate a published calendar with the Receiver's local subscription. |
-| `Export-MailboxDiagnosticLogs` (`SharingSyncAssistant`, `Sharing`) | Receiver mailbox only | Collects synchronization activity to check log freshness and detect exceptions or other failures. The Owner's logs for these components are not collected. |
+| `Export-MailboxDiagnosticLogs` (`SharingSyncAssistant`, `Sharing`) | Receiver mailbox only | Collects diagnostic logs to detect exceptions or other failures. The Owner's logs for these components are not collected. |
 
 ## Usage
 
@@ -246,7 +246,7 @@ The assessment includes supporting counts and matches, with `null` for unavailab
 unavailable checks. It is `null` for default-calendar runs and fatal prerequisite failures.
 
 The passing `SHR301` result includes the mailbox-level invitation count, latest reliable timestamp, and the
-unknown-folder limitation. Receiver diagnostic-log collection is reported independently from freshness evaluation.
+unknown-folder limitation.
 If the receiver folder is known to be absent, dependent folder and synchronization checks are skipped rather than
 reported as additional collection failures. Unavailable or redacted folder data remains inconclusive, and explicit
 delegate permission requirements are still checked.
@@ -291,7 +291,7 @@ The script distinguishes four relationship kinds automatically; no sharing-model
 
 | Relationship kind | Evidence and applicable checks |
 | --- | --- |
-| Internal: REST (New Model) | Same organization and a local copy or pair-specific New entry. Internal REST flags, active sharing, synchronization start date, and assistant-log freshness checks apply. |
+| Internal: REST (New Model) | Same organization and a local copy or pair-specific New entry. Internal REST flags, active sharing, and synchronization start date checks apply. |
 | Internal: MAPI (old Model) | Same organization, a pair-specific Old entry, and no local copy or New entry. Modern-only checks do not apply. |
 | External: Publishing | A receiver-correlated `publish` invitation, `ExchangePublishedUser` permission, matching InternetCalendar subscription, or owner-matched receiver `WebCalFolder`. Publishing configuration and subscription checks apply. |
 | External: External Sharing | Different organizations and a pair-specific external invitation or receiver `ExchangeCrossOrgShareFolder`. Receiver owner identity, `SharedIn`, local-folder availability, item comparison, and actual synchronization timestamps remain relevant. |
@@ -303,7 +303,7 @@ JSON `sharingModel` adds `ExternalSharing` alongside `Modern`, `LegacyMapi`, `Pu
 `sharing.externalSharing` is true for a confirmed external sharing relationship.
 
 For external relationships, internal-only rules are `NotApplicable`: `SHR121`, `SHR122`, `SHR220`, `SHR230`-`SHR233`,
-`SHR242`, `SHR310`-`SHR312`, `SHR320`-`SHR325`, `SHR404`-`SHR407`, and `SHR410`-`SHR413`.
+`SHR242`, `SHR310`-`SHR312`, `SHR320`-`SHR325`, and `SHR410`-`SHR413`.
 Missing internal REST flags, internal calendar entries, active sharees, old assistant logs, or an uninitialized
 `SharedCalendarSyncStartDate` therefore do not imply that external sharing is broken. Unavailable internal-only
 collectors and rule-scoped evaluations do not make an external relationship incomplete.
@@ -370,6 +370,8 @@ For Modern Sharing checks, after a receiver folder is matched, the script displa
 
 `SHR432` is detected only when the receiver has more visible items than the owner, has at least twice the owner's visible-item count, and exceeds the owner by at least 100 items. If the owner count is zero, a receiver count of at least 100 meets the warning criteria.
 
+This comparison is informational and is not an error by itself; exact visible-item counts are not expected to match in every case. Differences can be normal because hidden calendar items, synchronization windows, or other calendar behavior can affect what appears in each calendar.
+
 An owner calendar with more visible items than the receiver copy does not trigger this warning. That direction is informational because the receiver synchronization window may be bounded by `SharedCalendarSyncStartDate` and may contain only the last year's data.
 
 ## Synchronization results
@@ -388,6 +390,8 @@ Exchange can return year-1 `DateTime` sentinel values for uninitialized properti
 | Both valid timestamps are more than 24 hours old | `SHR400`: periodic synchronization is stale, even if the timestamps differ. The failed-attempt rule is not also detected. |
 | Both valid timestamps are equal and are not both stale | The latest periodic synchronization attempt succeeded. |
 | Both valid timestamps differ and are not both stale | `SHR402`: the latest periodic synchronization attempt did not succeed. |
+
+`SHR400` evidence includes the age in days of both the last attempted and last successful synchronization, in addition to their timestamps.
 
 ### Sharing log exceptions
 
@@ -413,16 +417,7 @@ pair before attributing the sharing problem to XTAP or changing policy.
 
 Informational text such as `Failed to read user configuration time zone` or `numberOfFailures: 0` is not reported. If any required log is unavailable, negative results for applicable exception rules (`SHR408`, `SHR409`, and `SHR414`) remain `NotEvaluated`, with evidence identifying the unavailable logs. Applicable exceptions found in available logs are still reported as `Detected`. A successful scan with no exceptions is reported only when all applicable logs were available, including logs whose entries were all excluded by the one-year filter.
 
-### Receiver log freshness
-
-For Modern Sharing relationships, the script reads the receiver mailbox's `SharingSyncAssistant` and `Sharing` diagnostic logs and compares the newest entry with the time of collection. Timestamps are treated as UTC. Both month-first and day-first formats are accepted; when every date is ambiguous, month-first is assumed.
-
-| Log | More than 24 hours old | More than 7 days old |
-| --- | --- | --- |
-| `SharingSyncAssistant` | `SHR404` warning | `SHR405` warning |
-| `Sharing` | `SHR406` warning | `SHR407` warning |
-
-When the 7-day warning is detected, the matching 24-hour warning is reported as `NotApplicable` because it is superseded. An empty log, a log without parseable timestamps, or a failure to retrieve the log is reported as `NotEvaluated`. The rules are `NotApplicable` for legacy MAPI and published-calendar relationships. Stale or unavailable diagnostic logging alone does not prove that sharing is broken; calendar synchronization may still work correctly. Compare the receiver calendar's actual synchronization timestamps and behavior, and escalate to Microsoft Support if synchronization also fails. These logs are capped by Exchange (about 500 entries), so a busy mailbox can push older activity out of the log.
+The age of the receiver's `SharingSyncAssistant` and `Sharing` logs is not used to assess synchronization health. These logs can be stale even when sharing works.
 
 ### Synchronization start date
 
@@ -489,7 +484,7 @@ Raw data contains mailbox identities, permissions, and log entries, so treat the
 | `receiver_SharingSyncAssistantLog` | The complete `SharingSyncAssistant` log for the receiver mailbox. |
 | `receiver_SharingLog` | The complete `Sharing` log for the receiver mailbox. |
 
-The receiver's `SharingSyncAssistant` and `Sharing` logs are always collected, because the log freshness and exception rules evaluate them (see **Receiver log freshness** and **Sharing log exceptions**), and the JSON report reuses them. The owner's `SharingSyncAssistant` and `Sharing` logs are not collected. These logs can be large. Each of these sections also has a `status` (`Collected`, `NoData`, `Failed`, or `NotCollected`) and an `error`. Blank separator lines are removed from every log, and entries older than one calendar year (365 days before collection) are omitted from every log and parsed-entry section; the `omittedOlderThanOneYear` property reports how many entries were omitted. Lines without a timestamp, such as stack traces, are kept or omitted together with the entry above them.
+The receiver's `SharingSyncAssistant` and `Sharing` logs are always collected for exception checks (see **Sharing log exceptions**), and the JSON report reuses them. The owner's `SharingSyncAssistant` and `Sharing` logs are not collected. These logs can be large. Each of these sections also has a `status` (`Collected`, `NoData`, `Failed`, or `NotCollected`) and an `error`. Blank separator lines are removed from every log, and entries older than one calendar year (365 days before collection) are omitted from every log and parsed-entry section; the `omittedOlderThanOneYear` property reports how many entries were omitted. Lines without a timestamp, such as stack traces, are kept or omitted together with the entry above them.
 
 The file name and `metadata` contain the owner and receiver values you supplied, so treat the file as sensitive. Finding evidence follows the privacy behavior described below. If the file cannot be written, the script writes a warning and the console output is unaffected.
 

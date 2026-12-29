@@ -2,81 +2,7 @@
 # Licensed under the MIT License.
 #
 # .DESCRIPTION
-# Sharing diagnostic log collection, freshness, and exception checks.
-
-function Test-ReceiverSharingLogFreshness {
-    if ($null -ne (Get-SharingRuleNotApplicableReason -RuleId "SHR404")) {
-        foreach ($ruleId in @("SHR404", "SHR405", "SHR406", "SHR407")) {
-            Add-SharingFinding -RuleId $ruleId -Status NotApplicable
-        }
-        return
-    }
-    $logChecks = @(
-        @{ Key = "receiver_SharingSyncAssistantLog"; Component = "SharingSyncAssistant"; Collector = "ReceiverSharingSyncAssistantLog"; WarningRule = "SHR404"; SevenDayRule = "SHR405" }
-        @{ Key = "receiver_SharingLog"; Component = "Sharing"; Collector = "ReceiverSharingLog"; WarningRule = "SHR406"; SevenDayRule = "SHR407" }
-    )
-    $nowUtc = (Get-Date).ToUniversalTime()
-    foreach ($logCheck in $logChecks) {
-        $component = $logCheck.Component
-        $source = "Export-MailboxDiagnosticLogs -Identity $Receiver -ComponentName $component"
-        $logEntry = [ordered]@{ source = $source; status = "NotCollected"; error = $null; omittedOlderThanOneYear = 0; data = $null }
-        $script:SharingDiagnosticLogs[$logCheck.Key] = $logEntry
-
-        Write-Host -ForegroundColor Cyan "Checking the receiver $component log: $source"
-        try {
-            $logOutput = Invoke-SharingCollector -Name $logCheck.Collector -Action {
-                Export-MailboxDiagnosticLogs -Identity $Receiver -ComponentName $component
-            } -AllowNull
-        } catch {
-            $logEntry.status = "Failed"
-            $logEntry.error = (ConvertTo-CalendarDiagnosticErrorInfo -ErrorRecord $_).message
-            Write-Warning "Unable to collect the $component log for [$Receiver]: $($logEntry.error)"
-            continue
-        }
-
-        if ([string]::IsNullOrEmpty([string]$logOutput.MailboxLog)) {
-            $script:CollectorStatuses[$logCheck.Collector] = [PSCustomObject]@{ status = "NoData"; error = $null }
-            $logEntry.status = "NoData"
-            Write-Host -ForegroundColor Yellow "The receiver $component log has no entries, so its freshness cannot be evaluated."
-            continue
-        }
-
-        $logLines = @(([string]$logOutput.MailboxLog) -split "\r?\n")
-        $recentLog = ConvertTo-SharingLogLines -Text ([string]$logOutput.MailboxLog) -ReferenceTimeUtc $nowUtc
-        $logEntry.status = "Collected"
-        $logEntry.data = $recentLog.Line
-        $logEntry.omittedOlderThanOneYear = $recentLog.OmittedOlderThanOneYear
-        $latestEntry = Get-CalendarDiagnosticLogLatestTimestamp -Line $logLines -ReferenceTimeUtc $nowUtc
-        if ($null -eq $latestEntry) {
-            Write-Host -ForegroundColor Yellow "No parseable timestamps were found in the receiver $component log, so its freshness cannot be evaluated."
-            foreach ($ruleId in @($logCheck.WarningRule, $logCheck.SevenDayRule)) {
-                Add-SharingFinding -RuleId $ruleId -Status NotEvaluated -Evidence @{
-                    reason = "No parseable timestamps were found in the log."
-                }
-            }
-            continue
-        }
-
-        $age = $nowUtc - $latestEntry
-        $ageText = "$([math]::Floor($age.TotalDays)) days $($age.Hours) hours"
-        $evidence = @{
-            latestEntryUtc = $latestEntry.ToString("o")
-            ageHours       = [math]::Round($age.TotalHours, 1)
-        }
-        if ($age.TotalDays -gt 7) {
-            Write-Host -ForegroundColor Yellow "Warning: The latest receiver $component log entry is $latestEntry UTC ($ageText ago), more than 7 days old. Stale logging alone does not prove synchronization is failing."
-            Add-SharingFinding -RuleId $logCheck.SevenDayRule -Status Detected -Area "Receiver $component log" -Evidence $evidence
-            Add-SharingFinding -RuleId $logCheck.WarningRule -Status NotApplicable -Evidence @{
-                reason = "Superseded by $($logCheck.SevenDayRule): the latest entry is more than 7 days old."
-            }
-        } elseif ($age.TotalHours -gt 24) {
-            Write-Host -ForegroundColor Yellow "Warning: The latest receiver $component log entry is $latestEntry UTC ($ageText ago), more than 24 hours old."
-            Add-SharingFinding -RuleId $logCheck.WarningRule -Status Detected -Area "Receiver $component log" -Evidence $evidence
-        } else {
-            Write-Host -ForegroundColor Green "The latest receiver $component log entry is $latestEntry UTC ($ageText ago)."
-        }
-    }
-}
+# Sharing diagnostic log collection and exception checks.
 
 function Get-SharingDiagnosticLogs {
     $logRequests = @(
@@ -85,7 +11,6 @@ function Get-SharingDiagnosticLogs {
     )
     foreach ($logRequest in $logRequests) {
         if ($script:SharingDiagnosticLogs.Contains($logRequest.Key)) {
-            # The receiver logs are already collected by the freshness check.
             continue
         }
 

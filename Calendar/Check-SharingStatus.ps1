@@ -139,21 +139,19 @@ $script:ModernSharingRuleIds = @(
     "SHR231", "SHR232", "SHR240", "SHR241", "SHR242", "SHR243",
     "SHR300", "SHR301", "SHR310", "SHR311", "SHR312",
     "SHR320", "SHR321", "SHR322", "SHR323",
-    "SHR400", "SHR401", "SHR402", "SHR403", "SHR404", "SHR405", "SHR406", "SHR407",
+    "SHR400", "SHR401", "SHR402", "SHR403",
     "SHR410", "SHR411", "SHR412", "SHR413", "SHR432"
 )
 $script:ModernSharingCollectorNames = @(
-    "OwnerInviteLog", "ActiveSharing", "ReceiverAcceptLog", "ReceiverLocalCalendarFolder",
-    "ReceiverSharingSyncAssistantLog", "ReceiverSharingLog"
+    "OwnerInviteLog", "ActiveSharing", "ReceiverAcceptLog", "ReceiverLocalCalendarFolder"
 )
 $script:InternalRestRuleIds = @(
     "SHR121", "SHR122", "SHR220", "SHR230", "SHR231", "SHR232", "SHR233", "SHR242",
     "SHR310", "SHR311", "SHR312", "SHR320", "SHR321", "SHR322", "SHR323",
-    "SHR404", "SHR405", "SHR406", "SHR407", "SHR410", "SHR411", "SHR412", "SHR413"
+    "SHR410", "SHR411", "SHR412", "SHR413"
 )
 $script:InternalRestCollectorNames = @(
-    "ActiveSharing", "CalendarEntries", "ReceiverAcceptLog",
-    "ReceiverSharingSyncAssistantLog", "ReceiverSharingLog"
+    "ActiveSharing", "CalendarEntries", "ReceiverAcceptLog"
 )
 
 # Sharing diagnostic rule IDs use the SHR prefix. The hundreds digit identifies the owning area:
@@ -204,10 +202,6 @@ $script:SharingRuleCatalog = @(
     [PSCustomObject]@{ RuleId = "SHR401"; Severity = "Warning"; Title = "Periodic synchronization timestamps are incomplete"; Aliases = @("Periodic synchronization timestamps are incomplete."); NextStep = "Inspect SharingSyncAssistant logs and rerun folder diagnostics." }
     [PSCustomObject]@{ RuleId = "SHR402"; Severity = "Error"; Title = "Recent periodic synchronization attempt failed"; Aliases = @("A recent periodic synchronization attempt failed."); NextStep = "Inspect SharingSyncAssistant logs." }
     [PSCustomObject]@{ RuleId = "SHR403"; Severity = "Error"; Title = "Receiver local calendar has never successfully synchronized"; Aliases = @(); NextStep = "Inspect SharingSyncAssistant and calendar-sharing validator diagnostics for the selected receiver folder." }
-    [PSCustomObject]@{ RuleId = "SHR404"; Severity = "Warning"; Title = "Receiver SharingSyncAssistant log has no entries in the last 24 hours"; Aliases = @(); NextStep = "Inspect the SharingSyncAssistant log and confirm that the receiver mailbox is being processed." }
-    [PSCustomObject]@{ RuleId = "SHR405"; Severity = "Warning"; Title = "Receiver SharingSyncAssistant log has no entries in the last 7 days"; Aliases = @(); NextStep = "Check actual receiver calendar synchronization and its timestamps. Sharing may still work when SharingSyncAssistant logging is stale. Escalate to Microsoft Support if actual synchronization also fails." }
-    [PSCustomObject]@{ RuleId = "SHR406"; Severity = "Warning"; Title = "Receiver Sharing log has no entries in the last 24 hours"; Aliases = @(); NextStep = "Inspect the Sharing log and confirm that sharing activity is being recorded for the receiver mailbox." }
-    [PSCustomObject]@{ RuleId = "SHR407"; Severity = "Warning"; Title = "Receiver Sharing log has no entries in the last 7 days"; Aliases = @(); NextStep = "Check actual receiver calendar synchronization and its timestamps. Sharing may still work when Sharing logging is stale. Escalate to Microsoft Support if actual synchronization also fails." }
     [PSCustomObject]@{ RuleId = "SHR408"; Severity = "Error"; Title = "Sharing logs report a named property quota exception"; Aliases = @(); NextStep = "MapiExceptionNamedPropsQuotaExceeded means the mailbox exhausted its named property quota, which can block sharing synchronization. Escalate to Microsoft Support." }
     [PSCustomObject]@{ RuleId = "SHR409"; Severity = "Warning"; Title = "Sharing logs contain exceptions"; Aliases = @(); NextStep = "Review the exceptions in the sharing logs (rawData in the JSON report) and correlate them with the synchronization state." }
     [PSCustomObject]@{ RuleId = "SHR410"; Severity = "Warning"; Title = "Synchronization start date cannot be parsed"; Aliases = @("SharedCalendarSyncStartDate could not be interpreted as a date."); NextStep = "Inspect raw folder data and SharingSyncAssistant logs." }
@@ -286,11 +280,6 @@ function Invoke-SharingDiagnostics {
     }
     Invoke-SharingEvaluation -Name "Receiver delegate permissions" -RuleIds @("SHR325") -Action {
         Test-ReceiverDelegatePermissions
-    }
-    if ($script:ModernSharing) {
-        Invoke-SharingEvaluation -Name "Receiver sharing log freshness" -RuleIds @("SHR404", "SHR405", "SHR406", "SHR407") -Action {
-            Test-ReceiverSharingLogFreshness
-        }
     }
     Invoke-SharingEvaluation -Name "Sharing log collection" -Action {
         Get-SharingDiagnosticLogs
