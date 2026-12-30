@@ -190,6 +190,7 @@ Webex
 Weve
 wevtutil
 windir
+Wininit
 xtap
 Xlsb
 Xtap

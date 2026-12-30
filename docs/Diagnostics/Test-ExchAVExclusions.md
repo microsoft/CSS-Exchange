@@ -64,6 +64,14 @@ This is not an exclusion check. Do **not** add these processes to the AV exclusi
 
 If the output says that a process was `NOT checked`, the module list could not be read. Process protection, such as LSA protection (RunAsPPL), or security software can block access. It does not mean that no third-party modules are loaded.
 
+The script also shows the state of LSA protection. This is information only:
+
+State | Meaning |
+------|---------|
+Active | LSASS was started as a protected process (Wininit event 12 since the last restart). It loads only modules with a Microsoft signature, so an unexpected third-party module is unlikely.
+Configured, but not confirmed as active | `RunAsPPL` is set, but the event was not found. The server may need a restart, or the event is no longer in the System log.
+Not enabled | `RunAsPPL` is 0 or not set. Before you enable it, use audit mode to find modules that would no longer load. See [Configure added LSA protection](https://learn.microsoft.com/en-us/windows-server/security/credentials-protection-and-management/configuring-additional-lsa-protection).
+
 Security software may raise an alert when the script reads the LSASS module list.
 
 ## Parameters

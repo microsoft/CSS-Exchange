@@ -84,6 +84,7 @@ param (
     [switch]$ScriptUpdateOnly
 )
 
+. $PSScriptRoot\Get-LsaProtectionStatus.ps1
 . $PSScriptRoot\Get-ProcessUnexpectedModule.ps1
 . $PSScriptRoot\..\..\Shared\Confirm-Administrator.ps1
 . $PSScriptRoot\..\..\Shared\Confirm-ExchangeShell.ps1
@@ -214,6 +215,8 @@ foreach ($processResult in $NonExchangeResults) {
         }
     }
 }
+$LsaProtectionStatus = Get-LsaProtectionStatus
+Write-Host $LsaProtectionStatus
 
 # Check Exchange Shell and Exchange installation
 $exchangeShell = Confirm-ExchangeShell
@@ -701,4 +704,8 @@ if ($NonExchangeModules.Count -gt 0) {
     "The company name of these modules is missing or is not a known Microsoft name. Confirm that each module is expected. Do NOT add these processes to the AV exclusions because of this result." | Out-File $OutputPath -Append
     $NonExchangeModules | Out-File $OutputPath -Append
     Write-Host "[FAIL] - Found $($NonExchangeModules.Count) unexpected modules loaded into non-Exchange processes. Review $OutputPath for the full list." -ForegroundColor Red
+}
+if ($NonExchangeResults | Where-Object { $_.Process -like "lsass *" -and (-not $_.Checked -or $_.Modules.Count -gt 0) }) {
+    "`n[LSA Protection]" | Out-File $OutputPath -Append
+    $LsaProtectionStatus | Out-File $OutputPath -Append
 }
